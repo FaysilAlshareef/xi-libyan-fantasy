@@ -1,0 +1,33 @@
+﻿id,created_at,admin_id,admin_name,action,detail
+6,1792346420,3,Faisal (@faisal),Create main admin,@faisal
+7,1792346455,3,Faisal (@faisal),Full FPL sync,"final sync: 6 managers, 36 rows, 0 failed, 0 fixtures updated | live GW7: 6 managers, 0 fixtures updated"
+8,1792347465,3,Faisal (@faisal),act.addPenalty,−5 pts in GW7 for ARS: testing
+10,1792347599,3,Faisal (@faisal),act.addPenalty,−5 pts in GW7 for ARS: testing
+11,1792347738,3,Faisal (@faisal),act.fullSync,"final sync: 6 managers, 36 rows, 0 failed, 0 fixtures updated | live GW7: 6 managers, 0 fixtures updated"
+12,1792347767,3,Faisal (@faisal),act.refreshNames,Refreshed 6 managers
+16,1792348370,3,Faisal (@faisal),act.fullSync,"final sync: 6 managers, 36 rows, 0 failed, 0 fixtures updated | live GW7: 6 managers, 0 fixtures updated"
+17,1792348377,3,Faisal (@faisal),act.fullSync,"final sync: 6 managers, 36 rows, 0 failed, 0 fixtures updated | live GW7: 6 managers, 0 fixtures updated"
+18,1792348775,3,Faisal (@faisal),act.importTeams,56 فريق (54 جديد)، 0 أخطاء · زومن 0 مدرب جديد من FPL
+19,1792348796,3,Faisal (@faisal),act.importFixtures,24 مباراة في 2 مراحل، تُخطّي 0، 0 أخطاء
+20,1792348847,3,Faisal (@faisal),act.recalc,أُعيد الحساب: تحدّثت 0 مباراة و0 مواجهة
+21,1792348857,3,Faisal (@faisal),act.recalc,أُعيد الحساب: تحدّثت 0 مباراة و0 مواجهة
+22,1792348865,3,Faisal (@faisal),act.fullSync,"final sync: 6 managers, 36 rows, 0 failed, 0 fixtures updated | live GW7: 6 managers, 0 fixtures updated"
+23,1792348874,3,Faisal (@faisal),act.fullSync,"final sync: 6 managers, 36 rows, 0 failed, 0 fixtures updated | live GW7: 6 managers, 0 fixtures updated"
+24,1792348883,3,Faisal (@faisal),act.fullSync,"final sync: 6 managers, 36 rows, 0 failed, 0 fixtures updated | live GW7: 6 managers, 0 fixtures updated"
+25,1792349054,3,Faisal (@faisal),act.importTeams,56 فريق (0 جديد)، 0 أخطاء · زومن 0 مدرب جديد من FPL
+26,1792350642,\N,system,act.importTeams,"56 teams (0 new), 0 errors · 162 new managers synced from FPL (from the Facebook group posts)"
+27,1792350838,3,Faisal (@faisal),act.saveZones,حُفظت مناطق الدوري الرئيسي · دور المجموعات: 1–8 دور الـ16، 13–14 الملحق، 15–16 الهبوط إلى المظاليم
+28,1792352161,\N,system,act.importFixtures,"612 matches in 52 rounds, 0 skipped, 0 errors (Primary A+B rounds 1–30, المظاليم A rounds 1–22)"
+29,1792352287,3,Faisal (@faisal),act.removePenalty,أُلغي خصم 5 من ARS (testing)
+30,1792352296,\N,system,act.importFixtures,"132 matches in 22 rounds, 0 skipped, 0 errors (المظاليم B rounds 1–22)"
+31,1792352397,3,Faisal (@faisal),act.fullSync,"final sync: 168 managers, 1008 rows, 0 failed, 0 fixtures updated | live GW7: 168 managers, 0 fixtures updated"
+32,1792354995,\N,system,act.saveStage,"Season structure: Primary play-out 13–14, المظاليم final stage + promotion play-off, cup play-off/groups/knockouts, Super Cup GW5/GW7"
+33,1792355017,\N,system,act.tieDecision,XI Cup · Play-off · 15: MCI goes through (committee decision — official result MCI 199 v TOT 193; FPL now shows TOT 211)
+34,1792355522,\N,system,act.tieDecision,XI Cup · Play-off · 15: committee decision cleared — TOT won 211–199 and plays in Group 4
+35,1792355522,\N,system,act.groupTeams,XI Cup · Group 4: TOT replaces MCI
+36,1792355522,\N,system,act.importFixtures,"48 matches in 3 rounds, 0 skipped, 0 errors (XI Cup group stage, official pairings)"
+37,1792355522,\N,system,act.saveRound,"المظاليم promotion play-off: semi-finals GW37, final GW38"
+38,1792355522,\N,system,act.deleteComp,Super Cup removed from 2026/27 (already played — add it again in the admin if needed)
+39,1792355736,3,Faisal (@faisal),act.fullSync,"final sync: 168 managers, 1008 rows, 0 failed, 0 fixtures updated | live GW7: 168 managers, 0 fixtures updated"
+40,1792355927,\N,system,act.saveTie,"Primary League R16, QF and SF are decided by draw: automatic pairings removed (Final = winners of the two semi-finals)"
+41,1792357352,3,Faisal (@faisal),act.refreshNames,حُدّثت أسماء 168 مدرب

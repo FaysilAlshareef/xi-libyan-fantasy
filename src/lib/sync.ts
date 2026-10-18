@@ -1,0 +1,191 @@
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { db, schema } from "@/db";
+import {
+  STRIPPABLE_CHIPS, buildLiveContext, getBootstrap, getHistory, getPicks, mapLimit, scorePicks,
+  type FplPick, type LiveContext,
+} from "./fpl";
+import { recomputeAll } from "./engine";
+import { currentSeason } from "./season";
+
+/** FPL only serves the season being played, so every sync writes to the current season. */
+const sid = async () => (await currentSeason()).id;
+
+const LIVE_TTL_MS = 2 * 60_000;
+
+async function log(kind: string, ok: boolean, message: string) {
+  await db.insert(schema.syncLog).values({ kind, ok, message: message.slice(0, 1000) });
+}
+
+async function allEntryIds(gw?: number): Promise<number[]> {
+  const rows = await db.select().from(schema.members).where(eq(schema.members.seasonId, await sid()));
+  const ids = rows.filter((m) => gw === undefined || (m.fromGw <= gw && (m.toGw === null || gw < m.toGw))).map((m) => m.fplEntryId);
+  return [...new Set(ids)];
+}
+
+function upsertEntryGw(v: typeof schema.entryGameweeks.$inferInsert) {
+  return db.insert(schema.entryGameweeks).values(v).onConflictDoUpdate({
+    target: [schema.entryGameweeks.seasonId, schema.entryGameweeks.fplEntryId, schema.entryGameweeks.gameweek],
+    set: {
+      points: v.points, noChipPoints: v.noChipPoints ?? null, transferCost: v.transferCost,
+      chip: v.chip ?? null, isFinal: v.isFinal, syncedAt: v.syncedAt,
+    },
+  });
+}
+
+async function setGwState(gw: number, patch: { liveSyncedAt?: Date | null; finalSyncedAt?: Date | null }) {
+  await db.insert(schema.gameweekState).values({ seasonId: await sid(), gameweek: gw, ...patch })
+    .onConflictDoUpdate({ target: [schema.gameweekState.seasonId, schema.gameweekState.gameweek], set: patch });
+}
+
+/** Picks are cached per entry+gw; fetched from FPL once. */
+async function picksFor(entryIds: number[], gw: number) {
+  const seasonId = await sid();
+  const cached = await db.select().from(schema.entryPicks)
+    .where(and(eq(schema.entryPicks.seasonId, seasonId), eq(schema.entryPicks.gameweek, gw), inArray(schema.entryPicks.fplEntryId, entryIds.length ? entryIds : [-1])));
+  const have = new Map(cached.map((c) => [c.fplEntryId, c]));
+  const missing = entryIds.filter((id) => !have.has(id));
+  await mapLimit(missing, 8, async (id) => {
+    try {
+      const p = await getPicks(id, gw);
+      const row = {
+        seasonId, fplEntryId: id, gameweek: gw, picksJson: JSON.stringify(p.picks),
+        chip: p.active_chip, transferCost: p.entry_history.event_transfers_cost,
+      };
+      await db.insert(schema.entryPicks).values(row).onConflictDoNothing();
+      have.set(id, row);
+    } catch {
+      // Entry didn't exist / no team that week: treat as 0 points.
+    }
+  });
+  return have;
+}
+
+/**
+ * Final (official) points from /entry/{id}/history/. One request per manager covers every
+ * gameweek. Only finished gameweeks are written; rows are final once FPL marks data_checked.
+ */
+export async function syncFinal(onlyGws?: number[], onlyEntries?: number[]): Promise<string> {
+  const boot = await getBootstrap(0);
+  const finished = new Map(boot.events.filter((e) => e.finished).map((e) => [e.id, e.data_checked]));
+  const wanted = (gw: number) => finished.has(gw) && (!onlyGws || onlyGws.includes(gw));
+  const ids = onlyEntries ?? (await allEntryIds());
+  const seasonId = await sid();
+  const now = new Date();
+  const ctxCache = new Map<number, Promise<LiveContext>>();
+  const ctxFor = (gw: number) => {
+    if (!ctxCache.has(gw)) ctxCache.set(gw, buildLiveContext(gw));
+    return ctxCache.get(gw)!;
+  };
+  let rows = 0, failed = 0;
+
+  await mapLimit(ids, 8, async (id) => {
+    try {
+      const h = await getHistory(id);
+      const chipByGw = new Map(h.chips.map((c) => [c.event, c.name]));
+      for (const ev of h.current) {
+        if (!wanted(ev.event)) continue;
+        const chip = chipByGw.get(ev.event) ?? null;
+        let noChipPoints: number | null = null;
+        if (chip && STRIPPABLE_CHIPS.has(chip)) {
+          // FPL's points stay authoritative; we only subtract what the chip added.
+          const picks = (await picksFor([id], ev.event)).get(id);
+          if (picks) {
+            const parsed = JSON.parse(picks.picksJson) as FplPick[];
+            const ctx = await ctxFor(ev.event);
+            noChipPoints = ev.points - (scorePicks(parsed, chip, ctx) - scorePicks(parsed, chip, ctx, true));
+          }
+        }
+        await upsertEntryGw({
+          seasonId, fplEntryId: id, gameweek: ev.event, points: ev.points, noChipPoints,
+          transferCost: ev.event_transfers_cost, chip, isFinal: finished.get(ev.event) === true, syncedAt: now,
+        });
+        rows++;
+      }
+    } catch (e) {
+      failed++;
+      await log("final", false, `entry ${id}: ${(e as Error).message}`);
+    }
+  });
+
+  const gws = [...finished.entries()].filter(([gw]) => wanted(gw));
+  for (const [gw, checked] of gws) {
+    await setGwState(gw, checked ? { finalSyncedAt: now } : { liveSyncedAt: now, finalSyncedAt: null });
+  }
+  const r = await recomputeAll();
+  const msg = `final sync: ${ids.length} managers, ${rows} rows, ${failed} failed, ${r.fixtures} fixtures updated`;
+  await log("final", failed === 0, msg);
+  return msg;
+}
+
+/** Live points for the current gameweek computed from player stats (FPL's own total lags). */
+export async function syncLive(gw: number): Promise<string> {
+  const ids = await allEntryIds(gw);
+  const seasonId = await sid();
+  const finals = await db.select({ id: schema.entryGameweeks.fplEntryId }).from(schema.entryGameweeks)
+    .where(and(eq(schema.entryGameweeks.seasonId, seasonId), eq(schema.entryGameweeks.gameweek, gw), eq(schema.entryGameweeks.isFinal, true)));
+  const finalIds = new Set(finals.map((f) => f.id));
+  const todo = ids.filter((id) => !finalIds.has(id));
+  const [picks, ctx] = await Promise.all([picksFor(todo, gw), buildLiveContext(gw)]);
+  const now = new Date();
+  const stmts = todo.flatMap((id) => {
+    const p = picks.get(id);
+    if (!p) return [];
+    const parsed = JSON.parse(p.picksJson) as FplPick[];
+    const points = scorePicks(parsed, p.chip, ctx);
+    const noChipPoints = p.chip && STRIPPABLE_CHIPS.has(p.chip) ? scorePicks(parsed, p.chip, ctx, true) : null;
+    return [upsertEntryGw({
+      seasonId, fplEntryId: id, gameweek: gw, points, noChipPoints, transferCost: p.transferCost,
+      chip: p.chip, isFinal: false, syncedAt: now,
+    })];
+  });
+  if (stmts.length) await db.batch(stmts as [typeof stmts[number], ...typeof stmts]);
+  await setGwState(gw, { liveSyncedAt: now });
+  const r = await recomputeAll();
+  const msg = `live GW${gw}: ${stmts.length} managers, ${r.fixtures} fixtures updated`;
+  await log("live", true, msg);
+  return msg;
+}
+
+/**
+ * Called on public page loads. Refreshes the current gameweek at most every 2 minutes,
+ * and promotes it to final once FPL confirms the data. Never throws.
+ */
+export async function ensureFresh(): Promise<void> {
+  try {
+    const boot = await getBootstrap();
+    const cur = boot.events.find((e) => e.is_current);
+    if (!cur || new Date(cur.deadline_time).getTime() > Date.now()) return;
+    const seasonId = await sid();
+    const [state] = await db.select().from(schema.gameweekState)
+      .where(and(eq(schema.gameweekState.seasonId, seasonId), eq(schema.gameweekState.gameweek, cur.id)));
+    if (state?.finalSyncedAt) return;
+    if (await allEntryIds(cur.id).then((x) => x.length === 0)) return;
+
+    if (cur.finished && cur.data_checked) {
+      await syncFinal([cur.id]);
+      return;
+    }
+    const last = state?.liveSyncedAt?.getTime() ?? 0;
+    if (Date.now() - last < LIVE_TTL_MS) return;
+    // Claim the refresh so concurrent visitors don't all hit FPL.
+    const claimed = await db.update(schema.gameweekState)
+      .set({ liveSyncedAt: new Date() })
+      .where(and(eq(schema.gameweekState.seasonId, seasonId), eq(schema.gameweekState.gameweek, cur.id), sql`coalesce(${schema.gameweekState.liveSyncedAt}, 0) = ${Math.floor(last / 1000)}`))
+      .returning();
+    if (state && claimed.length === 0) return;
+    await syncLive(cur.id);
+  } catch (e) {
+    await log("live", false, (e as Error).message).catch(() => {});
+  }
+}
+
+/** Nightly job: re-pull every finished gameweek (catches FPL corrections) + refresh live. */
+export async function dailySync(): Promise<string> {
+  const parts = [await syncFinal()];
+  const boot = await getBootstrap(0);
+  const cur = boot.events.find((e) => e.is_current);
+  if (cur && !(cur.finished && cur.data_checked) && new Date(cur.deadline_time).getTime() < Date.now()) {
+    parts.push(await syncLive(cur.id));
+  }
+  return parts.join(" | ");
+}

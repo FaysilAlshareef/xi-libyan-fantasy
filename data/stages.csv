@@ -1,0 +1,17 @@
+﻿id,competition_id,name,name_ar,type,sort,count_chips,zones_json
+22,9,Group Stage,دور المجموعات,groups,0,1,"[{""label"":""Round of 16"",""labelAr"":""دور الـ16"",""from"":1,""to"":8,""color"":""green""},{""label"":""Play-out"",""labelAr"":""الملحق"",""from"":13,""to"":14,""color"":""amber""},{""label"":""Relegated to المظاليم"",""labelAr"":""الهبوط إلى المظاليم"",""from"":15,""to"":16,""color"":""red""}]"
+23,9,Play-out,الملحق,knockout,1,0,[]
+24,9,Round of 16,دور الـ16,knockout,2,0,[]
+25,9,Quarter-finals,ربع النهائي,knockout,3,0,[]
+26,9,Semi-finals,نصف النهائي,knockout,4,0,[]
+27,9,Final,النهائي,knockout,5,0,[]
+28,10,Group Stage,دور المجموعات,groups,0,1,"[{""from"":1,""to"":6,""label"":""Final stage"",""labelAr"":""المرحلة النهائية"",""color"":""green""},{""from"":12,""to"":12,""label"":""Replaced next season"",""labelAr"":""يُستبدل الموسم القادم"",""color"":""red""}]"
+29,11,Play-off,الملحق,knockout,0,0,[]
+30,11,Group Stage,دور المجموعات,groups,1,1,"[{""from"":1,""to"":2,""label"":""Round of 16"",""labelAr"":""دور الـ16"",""color"":""green""}]"
+32,10,Final Stage,المرحلة النهائية,groups,1,1,"[{""from"":1,""to"":5,""label"":""Promoted to the Primary League"",""labelAr"":""الصعود للدوري الرئيسي"",""color"":""green""},{""from"":6,""to"":9,""label"":""Promotion play-off"",""labelAr"":""ملحق الصعود"",""color"":""amber""}]"
+33,10,Promotion play-off – Semi-finals,ملحق الصعود – نصف النهائي,knockout,2,0,[]
+34,10,Promotion play-off – Final,ملحق الصعود – النهائي,knockout,3,0,[]
+35,11,Round of 16,دور الـ16,knockout,2,0,[]
+36,11,Quarter-finals,دور الـ8,knockout,3,0,[]
+37,11,Semi-finals,نصف النهائي,knockout,4,0,[]
+38,11,Final,النهائي,knockout,5,0,[]

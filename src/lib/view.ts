@@ -1,0 +1,81 @@
+import "server-only";
+import { and, eq, inArray } from "drizzle-orm";
+import { db, schema } from "@/db";
+import { cookies } from "next/headers";
+import { getBootstrap } from "./fpl";
+import { SEASON_COOKIE } from "./season";
+import { ensureFresh } from "./sync";
+import { currentGameweekFromState, loadWorld, type World } from "./world";
+
+/** Season a visitor is browsing (cookie set by the season switcher); undefined = current. */
+export async function viewedSeasonId(): Promise<number | undefined> {
+  const v = Number((await cookies()).get(SEASON_COOKIE)?.value);
+  return Number.isInteger(v) && v > 0 ? v : undefined;
+}
+
+/** Load data for a public page, refreshing live scores first when they are stale. */
+export async function getPublicWorld(): Promise<World> {
+  await ensureFresh();
+  return loadWorld(await viewedSeasonId());
+}
+
+export async function currentGameweek(w: World): Promise<number | null> {
+  try {
+    const boot = await getBootstrap();
+    return boot.events.find((e) => e.is_current)?.id ?? null;
+  } catch {
+    return currentGameweekFromState(w);
+  }
+}
+
+/** Gameweeks that have at least one match. */
+export function scheduledGameweeks(w: World): number[] {
+  const roundIds = new Set(w.fixtures.map((f) => f.roundId));
+  return [...new Set(w.rounds.filter((r) => roundIds.has(r.id)).map((r) => r.gameweek))].sort((a, b) => a - b);
+}
+
+export function fixturesInGameweek(w: World, gw: number) {
+  const roundIds = new Set(w.rounds.filter((r) => r.gameweek === gw).map((r) => r.id));
+  return w.fixtures.filter((f) => roundIds.has(f.roundId));
+}
+
+
+/** Live status of a gameweek for the refresh banner. */
+export function liveInfo(w: World, gw: number | null | undefined) {
+  const s = gw ? w.gwState.find((x) => x.gameweek === gw) : undefined;
+  const live = !!s?.liveSyncedAt && !s.finalSyncedAt;
+  return { live, syncedAt: live ? s!.liveSyncedAt!.toISOString() : null };
+}
+
+export const sortMembers = <T extends { sort: number; id: number; isCaptain: boolean }>(ms: T[]) =>
+  [...ms].sort((a, b) => Number(b.isCaptain) - Number(a.isCaptain) || a.sort - b.sort || a.id - b.id);
+
+/** Gameweek leaderboards: managers and teams by net points (after hits). */
+export async function gameweekLeaders(w: World, gw: number) {
+  const active = w.members.filter((m) => m.fromGw <= gw && (m.toGw === null || gw < m.toGw) && !w.teamById.get(m.teamId)?.removed);
+  if (!active.length) return { managers: [], teams: [] };
+  const rows = await db.select().from(schema.entryGameweeks)
+    .where(and(eq(schema.entryGameweeks.seasonId, w.season.id), eq(schema.entryGameweeks.gameweek, gw), inArray(schema.entryGameweeks.fplEntryId, active.map((m) => m.fplEntryId))));
+  const byEntry = new Map(rows.map((r) => [r.fplEntryId, r]));
+  const managers = active
+    .flatMap((m) => {
+      const r = byEntry.get(m.fplEntryId);
+      return r ? [{ member: m, team: w.teamById.get(m.teamId)!, net: r.points - r.transferCost, chip: r.chip, hit: r.transferCost }] : [];
+    })
+    .sort((a, b) => b.net - a.net);
+  const teamTotals = new Map<number, number>();
+  for (const x of managers) teamTotals.set(x.team.id, (teamTotals.get(x.team.id) ?? 0) + x.net);
+  const teams = [...teamTotals.entries()]
+    .map(([id, total]) => ({ team: w.teamById.get(id)!, total }))
+    .sort((a, b) => b.total - a.total);
+  return { managers, teams };
+}
+
+export async function nextDeadline() {
+  try {
+    const ev = (await getBootstrap()).events.find((e) => e.is_next);
+    return ev ? { gw: ev.id, at: new Date(ev.deadline_time) } : null;
+  } catch {
+    return null;
+  }
+}

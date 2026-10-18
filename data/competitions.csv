@@ -1,0 +1,4 @@
+﻿id,season_id,name,name_ar,slug,kind,win_points,draw_points,sort,created_at
+9,1,Primary League,الدوري الرئيسي,primary-league,league,3,1,0,1792347509
+10,1,المظاليم,المظاليم,secondary-league,league,3,1,1,1792347509
+11,1,XI Cup,كأس XI,xi-cup,cup,3,1,2,1792347509

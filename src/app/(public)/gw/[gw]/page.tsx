@@ -1,0 +1,63 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { MatchTable } from "@/components/match-table";
+import { Empty, Heading } from "@/components/ui";
+import { LiveRefresh } from "@/components/public-client";
+import { getPublicWorld, liveInfo, scheduledGameweeks } from "@/lib/view";
+import { lbl, nm } from "@/lib/i18n";
+import { getI18n } from "@/lib/i18n-server";
+
+export async function generateMetadata({ params }: PageProps<"/gw/[gw]">) {
+  return { title: (await getI18n()).t("c.gwLong", { n: (await params).gw }) };
+}
+
+export default async function GameweekPage({ params }: PageProps<"/gw/[gw]">) {
+  const gw = Number((await params).gw);
+  if (!Number.isInteger(gw) || gw < 1 || gw > 38) notFound();
+  const { t, locale } = await getI18n();
+  const w = await getPublicWorld();
+  const gws = scheduledGameweeks(w);
+  const prev = gws.filter((g) => g < gw).at(-1);
+  const next = gws.find((g) => g > gw);
+  const rounds = w.rounds.filter((r) => r.gameweek === gw);
+
+  // Sections: competition -> stage round -> group (or knockout)
+  const sections = rounds.flatMap((r) => {
+    const stage = w.stageById.get(r.stageId)!;
+    const comp = w.compById.get(stage.competitionId)!;
+    const fx = w.fixtures.filter((f) => f.roundId === r.id);
+    if (stage.type === "groups") {
+      return w.groups
+        .filter((g) => g.stageId === stage.id)
+        .map((g) => ({ key: `${r.id}-${g.id}`, comp, stage, round: r, title: nm(locale, g), fx: fx.filter((f) => f.groupId === g.id) }))
+        .filter((s) => s.fx.length);
+    }
+    return fx.length ? [{ key: `${r.id}`, comp, stage, round: r, title: lbl(locale, r), fx }] : [];
+  });
+  sections.sort((a, b) => a.comp.sort - b.comp.sort || a.comp.id - b.comp.id || a.stage.sort - b.stage.sort);
+
+  return (
+    <div className="flex flex-col gap-10">
+      <Heading title={t("h.matchResults")} tags={[t("c.gwLong", { n: String(gw).padStart(2, "0") })]} />
+      <LiveRefresh {...liveInfo(w, gw)} />
+      <div className="flex justify-between text-sm">
+        {prev ? <Link className="text-neon hover:underline" href={`/gw/${prev}`}>{t("c.prev", { label: t("c.gw", { n: prev }) })}</Link> : <span />}
+        {next ? <Link className="text-neon hover:underline" href={`/gw/${next}`}>{t("c.next", { label: t("c.gw", { n: next }) })}</Link> : <span />}
+      </div>
+      {sections.length === 0 && <Empty>{t("gw.noMatches")}</Empty>}
+      {sections.map((s) => (
+        <section key={s.key} className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <Link href={`/c/${s.comp.slug}?stage=${s.stage.id}`} className="tag text-base">{nm(locale, s.comp)}</Link>
+            <span className="tag text-base">{s.title}</span>
+            {s.stage.type === "groups" && <span className="tag text-base">{lbl(locale, s.round)}</span>}
+          </div>
+          {!s.stage.countChips && (
+            <p className="text-center text-xs text-amber">{t("c.chipsOff", { stage: nm(locale, s.stage) })}</p>
+          )}
+          <MatchTable w={w} fixtures={s.fx} />
+        </section>
+      ))}
+    </div>
+  );
+}
