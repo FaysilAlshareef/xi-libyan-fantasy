@@ -3,8 +3,9 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Competition, Stage, StageGroup } from "@/db/schema";
 import { getEntry, mapLimit } from "./fpl";
-import { nm, type Locale, type T } from "./i18n";
+import { lbl, nm, type Locale, type T } from "./i18n";
 import { parseTable } from "./csv";
+import { currentSeason } from "./season";
 import { loadWorld, type World } from "./world";
 
 export type ReportLine = { level: "ok" | "warn" | "error"; text: string };
@@ -12,6 +13,9 @@ export type ImportReport = { applied: boolean; lines: ReportLine[]; summary: str
 
 export const TEAM_COLUMNS = ["code", "name_en", "name_ar", "logo_url", "competition", "group", "captain_fpl", "manager2_fpl", "manager3_fpl"];
 export const FIXTURE_COLUMNS = ["competition", "stage", "round", "gameweek", "group", "home", "away"];
+/** Only read for knockout rows, and only needed when the file creates the competition or stage. */
+export const FIXTURE_OPTIONAL_COLUMNS = ["kind", "competition_ar", "stage_ar"];
+const KINDS = { league: "league", cup: "cup", super_cup: "super_cup", "super cup": "super_cup", supercup: "super_cup" } as const;
 
 const norm = (s: string | null | undefined) => (s ?? "").trim().toLowerCase();
 
@@ -206,6 +210,8 @@ export async function importFixtures(text: string, apply: boolean, replace: bool
   const seenPairs = new Set<string>();
   const busy = new Map<string, number>(); // stage:round:team -> line
   const roundGw = new Map<string, number>();
+  const koPlans: KoPlan[] = [];
+  const koBusy = new Map<string, number>(); // comp|stage|leg|team -> line
   let errors = 0, skipped = 0;
 
   for (const { line, cells } of table.rows) {
@@ -213,6 +219,13 @@ export async function importFixtures(text: string, apply: boolean, replace: bool
       lines.push({ level: "error", text: t("imp.row", { line }) + " " + t(k, vars) });
       errors++;
     };
+    // An empty group means a knockout match (cup rounds, super cup, play-offs).
+    if (!(cells.group ?? "").trim()) {
+      const kp = planKnockoutRow(w, line, cells, koPlans, koBusy, err, lines, t, locale);
+      if (kp === "skip") skipped++;
+      else if (kp) koPlans.push(kp);
+      continue;
+    }
     const comp = findCompetition(w, cells.competition);
     if (!comp) { err("imp.unknownComp", { v: cells.competition }); continue; }
     const stage = findGroupStage(w, comp, cells.stage ?? "");
@@ -251,9 +264,11 @@ export async function importFixtures(text: string, apply: boolean, replace: bool
     plans.push({ line, stage, group, round, gameweek, home: home.id, away: away.id });
   }
 
-  const rounds = new Set(plans.map((p) => `${p.stage.id}:${p.round}`)).size;
-  const summary = t("imp.fixturesSummary", { m: plans.length, r: rounds, skipped, errors });
+  const rounds = new Set(plans.map((p) => `${p.stage.id}:${p.round}`)).size
+    + new Set(koPlans.map((p) => `${p.compKey}|${p.stageKey}|${p.leg}`)).size;
+  const summary = t("imp.fixturesSummary", { m: plans.length + koPlans.length, r: rounds, skipped, errors });
   if (!apply || errors) return { applied: false, lines, summary };
+  await applyKnockout(w, koPlans);
 
   // ---- apply ----
   const roundIds = new Map<string, number>();
@@ -283,4 +298,145 @@ export async function importFixtures(text: string, apply: boolean, replace: bool
     await db.insert(schema.fixtures).values({ roundId, groupId: p.group.id, homeTeamId: p.home, awayTeamId: p.away, sort });
   }
   return { applied: true, lines, summary };
+}
+
+/* ------------------------------------------------------------------ */
+/* Knockout matches (empty group): competition → stage → leg → tie     */
+/* ------------------------------------------------------------------ */
+
+type KoPlan = {
+  line: number;
+  compKey: string;
+  comp: Competition | null;
+  newComp: { name: string; nameAr: string | null; kind: Competition["kind"] } | null;
+  stageKey: string;
+  stage: Stage | null;
+  stageName: string;
+  stageAr: string | null;
+  leg: 1 | 2;
+  gameweek: number;
+  home: number;
+  away: number;
+};
+
+function planKnockoutRow(
+  w: World, line: number, cells: Record<string, string>, planned: KoPlan[], busy: Map<string, number>,
+  err: (k: Parameters<T>[0], vars?: Record<string, string | number>) => void, lines: ReportLine[], t: T, locale: Locale,
+): KoPlan | "skip" | null {
+  const compName = (cells.competition ?? "").trim();
+  const compKey = norm(compName);
+  const comp = findCompetition(w, compName) ?? null;
+  let newComp: KoPlan["newComp"] = null;
+  if (!comp) {
+    const earlier = planned.find((p) => p.compKey === compKey && p.newComp);
+    const kind = KINDS[norm(cells.kind) as keyof typeof KINDS];
+    if (earlier) newComp = earlier.newComp;
+    else if (kind) {
+      newComp = { name: compName, nameAr: (cells.competition_ar ?? "").trim() || null, kind };
+      lines.push({ level: "ok", text: t("imp.row", { line }) + " " + t("imp.compNew", { name: newComp.nameAr ?? compName, kind: t(`kind.${kind}`) }) });
+    } else { err("imp.unknownCompKo", { v: compName }); return null; }
+  }
+  const stageName = (cells.stage ?? "").trim();
+  if (!stageName) { err("imp.stageNeeded"); return null; }
+  const stageKey = norm(stageName);
+  const stage = comp
+    ? w.stages.find((s) => s.competitionId === comp!.id && (norm(s.name) === stageKey || norm(s.nameAr) === stageKey)) ?? null
+    : null;
+  if (stage && stage.type !== "knockout") { err("imp.notKnockout", { stage: nm(locale, stage) }); return null; }
+  const stageAr = (cells.stage_ar ?? "").trim() || null;
+  if (!stage && !planned.some((p) => p.compKey === compKey && p.stageKey === stageKey)) {
+    lines.push({ level: "ok", text: t("imp.row", { line }) + " " + t("imp.stageNew", { stage: stageAr ?? stageName, comp: comp ? nm(locale, comp) : (newComp?.nameAr ?? compName) }) });
+  }
+  const leg = Number(cells.round || "1");
+  if (leg !== 1 && leg !== 2) { err("imp.badLeg", { v: cells.round }); return null; }
+  const gameweek = Number(cells.gameweek);
+  if (!Number.isInteger(gameweek) || gameweek < 1 || gameweek > 38) { err("imp.badGw", { v: cells.gameweek }); return null; }
+  const byCode = (c: string) => w.teams.find((x) => x.short.toUpperCase() === (c ?? "").trim().toUpperCase());
+  const home = byCode(cells.home), away = byCode(cells.away);
+  if (!home) { err("imp.unknownTeam", { code: cells.home }); return null; }
+  if (!away) { err("imp.unknownTeam", { code: cells.away }); return null; }
+  if (home.id === away.id) { err("imp.sameTeam", { code: home.short }); return null; }
+  for (const team of [home, away]) {
+    const bk = `${compKey}|${stageKey}|${leg}|${team.id}`;
+    if (busy.has(bk)) { err("imp.twiceInRound", { code: team.short, round: stageName, other: busy.get(bk)! }); return null; }
+    busy.set(bk, line);
+  }
+  if (stage) {
+    const round = w.rounds.find((r) => r.stageId === stage.id && (r.leg ?? 1) === leg);
+    if (round && round.gameweek !== gameweek) {
+      lines.push({ level: "warn", text: t("imp.row", { line }) + " " + t("imp.gwChange", { round: lbl(locale, round), a: round.gameweek, b: gameweek }) });
+    }
+    const tie = w.ties.find((x) => x.stageId === stage.id && sameSides(x.teamAId, x.teamBId, home.id, away.id));
+    if (round && tie && w.fixtures.some((f) => f.roundId === round.id && f.tieId === tie.id)) {
+      lines.push({ level: "warn", text: t("imp.row", { line }) + " " + t("imp.exists", { home: home.short, away: away.short, round: lbl(locale, round) }) });
+      return "skip";
+    }
+  }
+  return { line, compKey, comp, newComp, stageKey, stage, stageName, stageAr, leg, gameweek, home: home.id, away: away.id };
+}
+
+const sameSides = (a: number | null, b: number | null, x: number, y: number) => (a === x && b === y) || (a === y && b === x);
+
+const slugify = (s: string) =>
+  s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `c-${Date.now()}`;
+
+async function applyKnockout(w: World, plans: KoPlan[]) {
+  if (!plans.length) return;
+  const seasonId = (await currentSeason()).id;
+  const compIds = new Map<string, number>();
+  const stageIds = new Map<string, number>();
+  const roundIds = new Map<string, number>();
+  let compSort = Math.max(0, ...w.competitions.map((c) => c.sort));
+
+  for (const p of plans) {
+    let compId = p.comp?.id ?? compIds.get(p.compKey);
+    if (!compId) {
+      const [row] = await db.insert(schema.competitions)
+        .values({ seasonId, name: p.newComp!.name, nameAr: p.newComp!.nameAr, kind: p.newComp!.kind, slug: slugify(p.newComp!.name), sort: ++compSort })
+        .returning();
+      compId = row.id;
+      compIds.set(p.compKey, compId);
+    }
+    const sk = `${compId}|${p.stageKey}`;
+    let stageId = p.stage?.id ?? stageIds.get(sk);
+    if (!stageId) {
+      const existing = await db.select().from(schema.stages).where(eq(schema.stages.competitionId, compId));
+      // Chips don't count in knockouts by default (same as a stage added in the admin).
+      const [row] = await db.insert(schema.stages)
+        .values({ competitionId: compId, name: p.stageName, nameAr: p.stageAr, type: "knockout", countChips: false, sort: existing.length })
+        .returning();
+      stageId = row.id;
+      stageIds.set(sk, stageId);
+    }
+    const rk = `${stageId}:${p.leg}`;
+    let roundId = roundIds.get(rk);
+    if (!roundId) {
+      const [existing] = await db.select().from(schema.rounds).where(and(eq(schema.rounds.stageId, stageId), eq(schema.rounds.leg, p.leg)));
+      if (existing) {
+        roundId = existing.id;
+        await db.update(schema.rounds).set({ gameweek: p.gameweek }).where(eq(schema.rounds.id, roundId));
+      } else {
+        const [stage] = await db.select().from(schema.stages).where(eq(schema.stages.id, stageId));
+        const [row] = await db.insert(schema.rounds).values({
+          stageId, number: p.leg, gameweek: p.gameweek, leg: p.leg,
+          label: p.leg === 2 ? `${stage.name} – Leg 2` : stage.name,
+          labelAr: p.leg === 2 ? `${stage.nameAr ?? stage.name} – الإياب` : (stage.nameAr ?? stage.name),
+        }).returning();
+        roundId = row.id;
+      }
+      roundIds.set(rk, roundId);
+    }
+    const ties = await db.select().from(schema.ties).where(eq(schema.ties.stageId, stageId));
+    let tie = ties.find((x) => sameSides(x.teamAId, x.teamBId, p.home, p.away));
+    if (!tie) {
+      const n = ties.length + 1;
+      [tie] = await db.insert(schema.ties)
+        .values({ stageId, label: `Match ${n}`, labelAr: `المواجهة ${n}`, sort: ties.length, teamAId: p.home, teamBId: p.away })
+        .returning();
+    }
+    const [dupe] = await db.select().from(schema.fixtures).where(and(eq(schema.fixtures.roundId, roundId), eq(schema.fixtures.tieId, tie.id)));
+    if (!dupe) {
+      await db.insert(schema.fixtures).values({ roundId, tieId: tie.id, homeTeamId: p.home, awayTeamId: p.away, sort: tie.sort });
+    }
+  }
 }

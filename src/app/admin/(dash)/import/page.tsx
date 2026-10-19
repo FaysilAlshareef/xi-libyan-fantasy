@@ -1,6 +1,6 @@
 import { ImportForm } from "@/components/import-form";
 import { getI18n } from "@/lib/i18n-server";
-import { FIXTURE_COLUMNS, TEAM_COLUMNS } from "@/lib/importer";
+import { FIXTURE_COLUMNS, FIXTURE_OPTIONAL_COLUMNS, TEAM_COLUMNS } from "@/lib/importer";
 import type { T, TKey } from "@/lib/i18n";
 
 function Columns({ cols, t }: { cols: string[]; t: T }) {
@@ -47,6 +47,8 @@ export default async function ImportPage() {
         <h2 className="font-display text-2xl font-bold">{t("imp.fixturesTitle")}</h2>
         <p className="text-sm text-muted">{t("imp.fixturesHelp")}</p>
         <Columns cols={FIXTURE_COLUMNS} t={t} />
+        <p className="text-sm text-muted">{t("imp.optional")}</p>
+        <Columns cols={FIXTURE_OPTIONAL_COLUMNS} t={t} />
         <div className="flex flex-wrap gap-2 text-sm">
           <a className="btn btn-ghost py-1" href={dl("fixtures", "template")}>⬇ {t("imp.dlTemplate")}</a>
           <a className="btn btn-ghost py-1" href={dl("fixtures", "current")}>⬇ {t("imp.dlCurrent")}</a>
