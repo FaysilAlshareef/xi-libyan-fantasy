@@ -4,6 +4,7 @@ import { CompareChart } from "@/components/compare-chart";
 import { SIDE_COLORS } from "@/components/side-colors";
 import { PlayerDiff } from "@/components/lineups";
 import { MatchTable } from "@/components/match-table";
+import { SearchSelect } from "@/components/search-select";
 import { Crest, Empty, Heading } from "@/components/ui";
 import { headToHead, managerStats, record, seasonEntries, teamStats, weeksWon, type SideStats } from "@/lib/compare";
 import { memberActive } from "@/lib/engine";
@@ -71,29 +72,25 @@ export default async function ComparePage({ searchParams }: PageProps<"/compare"
         ))}
       </nav>
 
-      <form method="get" action="/compare" className="panel grid items-end gap-3 p-4 sm:grid-cols-[1fr_1fr_auto]">
+      <form method="get" action="/compare" className="card relative z-10 grid items-end gap-3 p-4 sm:grid-cols-[1fr_1fr_auto]">
         {mode === "managers" && <input type="hidden" name="type" value="managers" />}
         {([["a", a, 0], ["b", b, 1]] as const).map(([name, value, i]) => (
-          <label key={name} className="flex flex-col gap-1">
+          <div key={name} className="flex flex-col gap-1">
             <span className="label">
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded-sm" style={{ background: SIDE_COLORS[i] }} />
                 {t(i === 0 ? "cmp.first" : "cmp.second")}
               </span>
             </span>
-            <select name={name} defaultValue={value || ""} required className="input">
-              <option value="" disabled>{t(mode === "teams" ? "cmp.pickTeam" : "cmp.pickManager")}</option>
-              {mode === "teams"
-                ? teams.map((x) => <option key={x.id} value={x.id}>{x.short} · {nm(locale, x)}</option>)
-                : teams.map((x) => (
-                  <optgroup key={x.id} label={x.short}>
-                    {sortMembers(w.members.filter((m) => m.teamId === x.id)).map((m) => (
-                      <option key={m.id} value={m.id}>{m.playerName || `#${m.fplEntryId}`} ({m.entryName})</option>
-                    ))}
-                  </optgroup>
-                ))}
-            </select>
-          </label>
+            <SearchSelect key={`${mode}-${name}-${value}`} name={name} label={t(i === 0 ? "cmp.first" : "cmp.second")} defaultValue={value ? String(value) : undefined}
+              placeholder={t(mode === "teams" ? "cmp.pickTeam" : "cmp.pickManager")}
+              options={mode === "teams"
+                ? teams.map((x) => ({ value: String(x.id), label: `${x.short} · ${nm(locale, x)}`, keywords: `${x.name} ${x.nameAr ?? ""}` }))
+                : teams.flatMap((x) => sortMembers(w.members.filter((m) => m.teamId === x.id)).map((m) => ({
+                  value: String(m.id), label: `${m.playerName || `#${m.fplEntryId}`} (${m.entryName})`, group: x.short,
+                  keywords: `${x.name} ${x.nameAr ?? ""} ${m.fplEntryId}`,
+                })))} />
+          </div>
         ))}
         <div className="flex gap-2">
           <button className="btn flex-1">{t("cmp.go")}</button>
