@@ -79,6 +79,11 @@ export default async function MatchPage({ params }: PageProps<"/match/[id]">) {
       </section>
 
       <LiveRefresh live={live} syncedAt={syncedAt} />
+      {home && away && (
+        <div className="-mt-4 text-center">
+          <Link href={`/compare?a=${home.id}&b=${away.id}`} className="text-sm text-neon hover:underline">{t("c.next", { label: t("cmp.thisMatch") })}</Link>
+        </div>
+      )}
       {!stage.countChips && (
         <p className="text-center text-sm text-amber">{t("c.chipsOffMatch", { stage: nm(locale, stage) })}</p>
       )}

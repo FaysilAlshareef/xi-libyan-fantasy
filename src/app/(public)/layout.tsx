@@ -29,6 +29,7 @@ export default async function PublicLayout({ children }: LayoutProps<"/">) {
               { href: "/gameweeks", label: t("nav.gameweeks") },
               ...comps.map((c) => ({ href: `/c/${c.slug}`, label: nm(locale, c) })),
               { href: "/teams", label: t("nav.teams") },
+              { href: "/compare", label: t("nav.compare") },
             ]}
           />
           <SeasonSwitch seasons={seasons.map(({ id, name, isCurrent }) => ({ id, name, isCurrent }))} viewing={viewing.id} />

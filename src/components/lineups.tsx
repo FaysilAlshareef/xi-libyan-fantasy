@@ -6,24 +6,25 @@ import { Crest } from "./ui";
 
 const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0");
 
-/** Players that separate the two teams, one list per side, biggest impact first. */
-export async function PlayerDiff({ home, away, rows, shared }: { home: Team; away: Team; rows: DiffRow[]; shared: DiffRow[] }) {
+/** Players that separate the two sides (teams, or two managers with `labels`), one list per side, biggest impact first. */
+export async function PlayerDiff({ home, away, rows, shared, labels }: { home: Team; away: Team; rows: DiffRow[]; shared: DiffRow[]; labels?: [string, string] }) {
   const { t } = await getI18n();
+  const [homeLabel, awayLabel] = labels ?? [home.short, away.short];
   const sides = [
-    { team: home, list: rows.filter((r) => r.diff > 0), own: (r: DiffRow) => r.home, other: (r: DiffRow) => r.away },
-    { team: away, list: rows.filter((r) => r.diff < 0), own: (r: DiffRow) => r.away, other: (r: DiffRow) => r.home },
+    { key: "home", team: home, label: homeLabel, list: rows.filter((r) => r.diff > 0), own: (r: DiffRow) => r.home, other: (r: DiffRow) => r.away },
+    { key: "away", team: away, label: awayLabel, list: rows.filter((r) => r.diff < 0), own: (r: DiffRow) => r.away, other: (r: DiffRow) => r.home },
   ];
   const net = rows.reduce((s, r) => s + r.impact, 0);
   return (
     <div className="flex flex-col gap-4">
       <div className="grid gap-4 md:grid-cols-2">
-        {sides.map(({ team, list, own, other }) => {
+        {sides.map(({ key, team, label, list, own, other }) => {
           const sum = list.reduce((s, r) => s + Math.abs(r.impact), 0);
           return (
-            <div key={team.id} className="card overflow-hidden">
+            <div key={key} className="card overflow-hidden">
               <div className="flex items-center gap-3 border-b border-line/20 bg-white/[0.03] px-4 py-2.5">
                 <Crest team={team} size={26} />
-                <span className="font-display text-lg font-bold">{t("lu.edge", { team: team.short })}</span>
+                <bdi className="min-w-0 truncate font-display text-lg font-bold">{t("lu.edge", { team: label })}</bdi>
                 <bdi dir="ltr" className="ms-auto font-display text-2xl font-bold tabular-nums text-win">{signed(sum)}</bdi>
               </div>
               <div className="grid grid-cols-[minmax(0,1fr)_3.2rem_2.6rem_3.2rem] gap-1 px-4 pt-2 text-[10px] font-bold uppercase tracking-wider text-neon/80">
@@ -52,7 +53,7 @@ export async function PlayerDiff({ home, away, rows, shared }: { home: Team; awa
       </div>
       <p className="text-center text-sm">
         {t("lu.net")}:{" "}
-        <span className="font-display text-lg font-bold">{net === 0 ? t("c.draw") : `${(net > 0 ? home : away).short} `}</span>
+        <bdi className="font-display text-lg font-bold">{net === 0 ? t("c.draw") : `${net > 0 ? homeLabel : awayLabel} `}</bdi>
         {net !== 0 && <bdi dir="ltr" className="font-display text-lg font-bold tabular-nums text-win">{signed(Math.abs(net))}</bdi>}
         <span className="block text-[11px] text-muted">{t("lu.netHelp")}</span>
       </p>
