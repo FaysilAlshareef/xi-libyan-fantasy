@@ -145,11 +145,25 @@ export async function buildLiveContext(gw: number): Promise<LiveContext> {
   return { stats, elementTeam, teamDone: (t) => !pending.has(t), allFinished: fx.length > 0 && fx.every((f) => f.finished) };
 }
 
+export type LineupSlot = {
+  pick: FplPick;
+  /** 0 on the bench, 1 in the XI, 2/3 with the armband. */
+  mult: number;
+  points: number;
+  minutes: number;
+  /** All of his PL team's matches this gameweek are over. */
+  done: boolean;
+  subIn: boolean;
+  subOut: boolean;
+  /** Wears the armband this week (the captain, or the vice-captain standing in). */
+  armband: boolean;
+};
+
 /**
- * Score a squad the way FPL does: automatic substitutions (formation-safe),
+ * Resolve a squad the way FPL does: automatic substitutions (formation-safe),
  * vice-captain fallback, and Bench Boost / Triple Captain unless `stripChips`.
  */
-export function scorePicks(picks: FplPick[], chip: string | null, ctx: LiveContext, stripChips = false): number {
+export function resolveLineup(picks: FplPick[], chip: string | null, ctx: LiveContext, stripChips = false): LineupSlot[] {
   const effChip = chip && stripChips && STRIPPABLE_CHIPS.has(chip) ? null : chip;
   const sorted = [...picks].sort((a, b) => a.position - b.position);
   const info = (p: FplPick) => {
@@ -199,5 +213,20 @@ export function scorePicks(picks: FplPick[], chip: string | null, ctx: LiveConte
     else if (vice && xi.includes(vice) && info(vice).minutes > 0) armband = vice.element;
   }
 
-  return xi.reduce((sum, p) => sum + info(p).points * (p.element === armband ? capMult : 1), 0);
+  return sorted.map((p) => {
+    const s = info(p);
+    const inXi = xi.includes(p);
+    return {
+      pick: p, points: s.points, minutes: s.minutes, done: s.done,
+      mult: inXi ? (p.element === armband ? capMult : 1) : 0,
+      subIn: inXi && p.position > 11 && effChip !== "bboost",
+      subOut: !inXi && p.position <= 11,
+      armband: p.element === armband,
+    };
+  });
+}
+
+/** Points of a squad: see resolveLineup. */
+export function scorePicks(picks: FplPick[], chip: string | null, ctx: LiveContext, stripChips = false): number {
+  return resolveLineup(picks, chip, ctx, stripChips).reduce((sum, x) => sum + x.points * x.mult, 0);
 }

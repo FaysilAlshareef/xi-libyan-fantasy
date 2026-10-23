@@ -4,9 +4,11 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Team } from "@/db/schema";
 import { LiveRefresh } from "@/components/public-client";
-import { Crest, LiveBadge } from "@/components/ui";
+import { LineupCard, PlayerDiff } from "@/components/lineups";
+import { Crest, Heading, LiveBadge } from "@/components/ui";
 import { memberActive } from "@/lib/engine";
 import { STRIPPABLE_CHIPS } from "@/lib/fpl";
+import { lineupsFor, playerDiff } from "@/lib/lineups";
 import { getPublicWorld, liveInfo, sortMembers } from "@/lib/view";
 import { tieResult, type World } from "@/lib/world";
 import { ScoreText } from "@/components/match-table";
@@ -42,6 +44,13 @@ export default async function MatchPage({ params }: PageProps<"/match/[id]">) {
   const tie = f.tieId ? w.tieById.get(f.tieId) : null;
   const agg = tie ? tieResult(w, tie.id) : null;
   const { live, syncedAt } = liveInfo(w, gw);
+  // Line-ups exist once the deadline has passed (the gameweek is live or over).
+  const lineups = home && away && f.status !== "scheduled"
+    ? await lineupsFor(w, sortMembers(members), gw, { stripChips: !stage.countChips, live })
+    : null;
+  const homeLineups = lineups?.filter((l) => l.member.teamId === home?.id) ?? [];
+  const awayLineups = lineups?.filter((l) => l.member.teamId === away?.id) ?? [];
+  const diff = lineups ? playerDiff(homeLineups, awayLineups) : null;
 
   return (
     <div className="flex flex-col gap-8">
@@ -83,6 +92,30 @@ export default async function MatchPage({ params }: PageProps<"/match/[id]">) {
       </section>
       {f.status === "live" && (
         <p className="text-center text-xs text-muted">{t("match.liveNote")}</p>
+      )}
+
+      {home && away && diff && (
+        <section className="flex flex-col gap-4">
+          <Heading title={t("lu.diffTitle")} />
+          <PlayerDiff home={home} away={away} rows={diff.rows} shared={diff.shared} />
+        </section>
+      )}
+      {home && away && lineups && (
+        <section className="flex flex-col gap-4">
+          <Heading title={t("lu.lineups")} />
+          <div className="grid gap-4 md:grid-cols-2">
+            {[{ team: home, list: homeLineups }, { team: away, list: awayLineups }].map(({ team, list }) => (
+              <div key={team.id} className="flex flex-col gap-2">
+                <div className="flex items-center justify-center gap-2"><Crest team={team} size={24} /><span className="font-display text-xl font-bold">{team.short}</span></div>
+                {list.map((l) => <LineupCard key={l.member.id} lineup={l} />)}
+              </div>
+            ))}
+          </div>
+          <p className="text-center text-[11px] text-muted">{t("lu.tapHint")}</p>
+        </section>
+      )}
+      {home && away && f.status !== "scheduled" && !lineups && (
+        <p className="text-center text-xs text-muted">{t("lu.unavailable")}</p>
       )}
     </div>
   );

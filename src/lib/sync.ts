@@ -38,7 +38,7 @@ async function setGwState(gw: number, patch: { liveSyncedAt?: Date | null; ended
 }
 
 /** Picks are cached per entry+gw; fetched from FPL once. */
-async function picksFor(entryIds: number[], gw: number) {
+export async function picksFor(entryIds: number[], gw: number) {
   const seasonId = await sid();
   const cached = await db.select().from(schema.entryPicks)
     .where(and(eq(schema.entryPicks.seasonId, seasonId), eq(schema.entryPicks.gameweek, gw), inArray(schema.entryPicks.fplEntryId, entryIds.length ? entryIds : [-1])));

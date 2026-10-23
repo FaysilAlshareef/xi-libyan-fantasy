@@ -1,0 +1,85 @@
+import "server-only";
+import type { Member } from "@/db/schema";
+import { buildLiveContext, getBootstrap, resolveLineup, type FplPick, type LineupSlot, type LiveContext } from "./fpl";
+import { picksFor } from "./sync";
+import type { World } from "./world";
+
+export type LineupPlayer = LineupSlot & { name: string; club: string };
+export type ManagerLineup = { member: Member; chip: string | null; players: LineupPlayer[] };
+
+/** Player stats per gameweek, shared by every match page; a live gameweek is re-read every minute. */
+const ctxCache = new Map<number, { at: number; ttl: number; ctx: Promise<LiveContext> }>();
+function liveContext(gw: number, live: boolean): Promise<LiveContext> {
+  const hit = ctxCache.get(gw);
+  if (hit && Date.now() - hit.at < hit.ttl) return hit.ctx;
+  const ctx = buildLiveContext(gw);
+  ctxCache.set(gw, { at: Date.now(), ttl: live ? 60_000 : 60 * 60_000, ctx });
+  ctx.catch(() => ctxCache.delete(gw));
+  return ctx;
+}
+
+/**
+ * Each manager's squad for a gameweek with auto-subs and the armband resolved like the scores are.
+ * FPL only serves the season being played, so archived seasons return null, as does any FPL failure.
+ */
+export async function lineupsFor(w: World, members: Member[], gw: number, opts: { stripChips: boolean; live: boolean }): Promise<ManagerLineup[] | null> {
+  if (!w.season.isCurrent || !members.length) return null;
+  try {
+    const [picks, ctx, boot] = await Promise.all([
+      picksFor(members.map((m) => m.fplEntryId), gw),
+      liveContext(gw, opts.live),
+      getBootstrap(),
+    ]);
+    const element = new Map(boot.elements.map((e) => [e.id, e]));
+    const club = new Map(boot.teams.map((t) => [t.id, t.short_name]));
+    return members.flatMap((m) => {
+      const p = picks.get(m.fplEntryId);
+      if (!p) return [];
+      const slots = resolveLineup(JSON.parse(p.picksJson) as FplPick[], p.chip, ctx, opts.stripChips);
+      return [{
+        member: m,
+        chip: p.chip,
+        players: slots.map((s) => {
+          const e = element.get(s.pick.element);
+          return { ...s, name: e?.web_name ?? `#${s.pick.element}`, club: (e && club.get(e.team)) ?? "" };
+        }),
+      }];
+    });
+  } catch {
+    return null;
+  }
+}
+
+export type DiffRow = { element: number; name: string; club: string; type: number; points: number; home: number; away: number; diff: number; impact: number };
+
+/**
+ * Player difference between two teams, counted per side: a player's count is the sum of his multipliers
+ * across that side's managers (captain ×2, Triple Captain ×3, bench 0 unless Bench Boost). Equal counts cancel;
+ * impact = (home count − away count) × his points, so the impacts add up to the gap in raw points.
+ */
+export function playerDiff(home: ManagerLineup[], away: ManagerLineup[]): { rows: DiffRow[]; shared: DiffRow[] } {
+  const all = new Map<number, DiffRow>();
+  const add = (side: "home" | "away", lineups: ManagerLineup[]) => {
+    for (const l of lineups) {
+      for (const p of l.players) {
+        const row = all.get(p.pick.element) ?? {
+          element: p.pick.element, name: p.name, club: p.club, type: p.pick.element_type, points: p.points, home: 0, away: 0, diff: 0, impact: 0,
+        };
+        row[side] += p.mult;
+        all.set(p.pick.element, row);
+      }
+    }
+  };
+  add("home", home);
+  add("away", away);
+  const rows: DiffRow[] = [], shared: DiffRow[] = [];
+  for (const r of all.values()) {
+    r.diff = r.home - r.away;
+    r.impact = r.diff * r.points;
+    if (r.diff !== 0) rows.push(r);
+    else if (r.home > 0) shared.push(r);
+  }
+  rows.sort((a, b) => Math.abs(b.impact) - Math.abs(a.impact) || Math.abs(b.diff) - Math.abs(a.diff) || b.points - a.points);
+  shared.sort((a, b) => b.home - a.home || b.points - a.points);
+  return { rows, shared };
+}
