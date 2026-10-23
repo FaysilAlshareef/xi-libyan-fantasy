@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { GroupManagersCard } from "@/components/managers";
 import { MatchTable } from "@/components/match-table";
 import { Empty, Heading } from "@/components/ui";
 import { LiveRefresh } from "@/components/public-client";
-import { getPublicWorld, liveInfo, scheduledGameweeks } from "@/lib/view";
+import { gameweekLeaders, getPublicWorld, groupManagersOfWeek, liveInfo, scheduledGameweeks } from "@/lib/view";
 import { lbl, nm } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n-server";
 
@@ -35,6 +36,8 @@ export default async function GameweekPage({ params }: PageProps<"/gw/[gw]">) {
     return fx.length ? [{ key: `${r.id}`, comp, stage, round: r, title: lbl(locale, r), fx }] : [];
   });
   sections.sort((a, b) => a.comp.sort - b.comp.sort || a.comp.id - b.comp.id || a.stage.sort - b.stage.sort);
+  const leaders = rounds.length ? await gameweekLeaders(w, gw) : null;
+  const groupManagers = leaders ? groupManagersOfWeek(w, gw, leaders.managers) : [];
 
   return (
     <div className="flex flex-col gap-10">
@@ -58,6 +61,21 @@ export default async function GameweekPage({ params }: PageProps<"/gw/[gw]">) {
           <MatchTable w={w} fixtures={s.fx} />
         </section>
       ))}
+      {groupManagers.length > 0 && (
+        <section className="flex flex-col gap-4">
+          <Heading title={t("wk.managersTitle", { n: gw })} />
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+            {groupManagers.map(({ comp, stage, group, managers }) => {
+              const round = rounds.find((r) => r.stageId === stage.id);
+              return (
+                <GroupManagersCard key={group.id} title={`${nm(locale, comp)} · ${nm(locale, group)}`} managers={managers} limit={3}
+                  moreHref={`/c/${comp.slug}?stage=${stage.id}&view=week${round ? `&round=${round.id}` : ""}`} />
+              );
+            })}
+          </div>
+          <p className="text-[11px] text-muted">{t("home.netNote")}</p>
+        </section>
+      )}
     </div>
   );
 }

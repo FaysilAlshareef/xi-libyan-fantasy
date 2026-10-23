@@ -101,12 +101,13 @@ export function toLite(w: World, f: Fixture): MatchLite {
   };
 }
 
-/** Table plus each team's movement since the previous round (positive = moved up). */
-export function groupTableWithMovement(w: World, groupId: number): { rows: TableRow[]; moves: Map<number, number> } {
-  const rows = groupTable(w, groupId);
+/** Table (optionally as it stood after a gameweek) plus each team's movement since the previous round (positive = moved up). */
+export function groupTableWithMovement(w: World, groupId: number, upToGameweek?: number): { rows: TableRow[]; moves: Map<number, number> } {
+  const rows = groupTable(w, groupId, upToGameweek);
   const played = w.fixtures
     .filter((f) => f.groupId === groupId && f.status !== "scheduled")
-    .map((f) => w.roundById.get(f.roundId)?.gameweek ?? 0);
+    .map((f) => w.roundById.get(f.roundId)?.gameweek ?? 0)
+    .filter((gw) => upToGameweek === undefined || gw <= upToGameweek);
   const moves = new Map<number, number>();
   if (!played.length) return { rows, moves };
   const latest = Math.max(...played);

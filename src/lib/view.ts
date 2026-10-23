@@ -50,8 +50,8 @@ export function liveInfo(w: World, gw: number | null | undefined) {
 export const sortMembers = <T extends { sort: number; id: number; isCaptain: boolean }>(ms: T[]) =>
   [...ms].sort((a, b) => Number(b.isCaptain) - Number(a.isCaptain) || a.sort - b.sort || a.id - b.id);
 
-/** Gameweek leaderboards: managers and teams by net points (after hits). */
-export async function gameweekLeaders(w: World, gw: number) {
+/** Gameweek leaderboards: managers and teams by net points (after hits). Without chips, BB/TC points are removed as in knockouts. */
+export async function gameweekLeaders(w: World, gw: number, countChips = true) {
   const active = w.members.filter((m) => m.fromGw <= gw && (m.toGw === null || gw < m.toGw) && !w.teamById.get(m.teamId)?.removed);
   if (!active.length) return { managers: [], teams: [] };
   const rows = await db.select().from(schema.entryGameweeks)
@@ -60,7 +60,9 @@ export async function gameweekLeaders(w: World, gw: number) {
   const managers = active
     .flatMap((m) => {
       const r = byEntry.get(m.fplEntryId);
-      return r ? [{ member: m, team: w.teamById.get(m.teamId)!, net: r.points - r.transferCost, chip: r.chip, hit: r.transferCost }] : [];
+      if (!r) return [];
+      const points = countChips ? r.points : (r.noChipPoints ?? r.points);
+      return [{ member: m, team: w.teamById.get(m.teamId)!, net: points - r.transferCost, chip: r.chip, hit: r.transferCost }];
     })
     .sort((a, b) => b.net - a.net);
   const teamTotals = new Map<number, number>();
@@ -69,6 +71,24 @@ export async function gameweekLeaders(w: World, gw: number) {
     .map(([id, total]) => ({ team: w.teamById.get(id)!, total }))
     .sort((a, b) => b.total - a.total);
   return { managers, teams };
+}
+
+export type Leader = Awaited<ReturnType<typeof gameweekLeaders>>["managers"][number];
+
+/**
+ * Managers of a gameweek split by league group: groups whose stage has a round in this gameweek
+ * (so after the group stage it follows e.g. the المظاليم final stage automatically).
+ */
+export function groupManagersOfWeek(w: World, gw: number, managers: Leader[], competitionId?: number) {
+  return w.competitions
+    .filter((c) => c.kind === "league" && (competitionId === undefined || c.id === competitionId))
+    .flatMap((c) => w.stages.filter((st) => st.competitionId === c.id && st.type === "groups")
+      .filter((st) => w.rounds.some((r) => r.stageId === st.id && r.gameweek === gw))
+      .flatMap((st) => w.groups.filter((g) => g.stageId === st.id).map((g) => {
+        const teamIds = new Set(w.groupTeams.filter((gt) => gt.groupId === g.id).map((gt) => gt.teamId));
+        return { comp: c, stage: st, group: g, managers: managers.filter((m) => teamIds.has(m.team.id)) };
+      })))
+    .filter((x) => x.managers.length > 0);
 }
 
 export async function nextDeadline() {

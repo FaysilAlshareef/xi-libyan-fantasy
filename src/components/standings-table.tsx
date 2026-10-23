@@ -20,9 +20,9 @@ const COLS = "grid-cols-[2.6rem_minmax(0,1fr)_2.4rem_2.6rem_2.2rem_3.6rem] sm:gr
  * movement since the previous round, points, played, total fantasy points and the last five results.
  * Groups of 10+ teams split into two halves side by side on wide screens.
  */
-export async function StandingsTable({ w, groupId, zones, title }: { w: World; groupId: number; zones: Zone[]; title?: string }) {
+export async function StandingsTable({ w, groupId, zones, title, upToGameweek }: { w: World; groupId: number; zones: Zone[]; title?: string; upToGameweek?: number }) {
   const { t, locale } = await getI18n();
-  const { rows, moves } = groupTableWithMovement(w, groupId);
+  const { rows, moves } = groupTableWithMovement(w, groupId, upToGameweek);
   const zoneFor = (pos: number) => zones.find((z) => pos >= z.from && pos <= z.to);
   const anyLive = rows.some((r) => r.live);
   const split = rows.length >= 10;

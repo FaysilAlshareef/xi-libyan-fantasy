@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { LiveRefresh } from "@/components/public-client";
-import { BrandMark, Crest, Empty, LiveBadge, TeamLink } from "@/components/ui";
+import { GroupManagersCard } from "@/components/managers";
+import { BrandMark, Crest, Empty, LiveBadge } from "@/components/ui";
 import {
-  currentGameweek, fixturesInGameweek, gameweekLeaders, getPublicWorld, liveInfo, nextDeadline, scheduledGameweeks,
+  currentGameweek, fixturesInGameweek, gameweekLeaders, getPublicWorld, groupManagersOfWeek, liveInfo, nextDeadline, scheduledGameweeks,
 } from "@/lib/view";
-import { fmtDate, nm, type T, type TKey } from "@/lib/i18n";
+import { fmtDate, nm, type TKey } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n-server";
 import { groupTable, tieResult } from "@/lib/world";
 import type { Team } from "@/db/schema";
@@ -28,18 +29,11 @@ export default async function Home() {
   const topTeam = leaders?.teams[0];
   const topManager = leaders?.managers[0];
 
-  // Managers of the week per league group: groups that have a round in this gameweek
-  // (so after the group stage it follows e.g. the المظاليم final stage automatically).
-  const groupManagers = !leaders || !statGw ? [] : w.competitions
-    .filter((c) => c.kind === "league")
-    .flatMap((c) => w.stages.filter((st) => st.competitionId === c.id && st.type === "groups")
-      .filter((st) => w.rounds.some((r) => r.stageId === st.id && r.gameweek === statGw))
-      .flatMap((st) => w.groups.filter((g) => g.stageId === st.id).map((g) => {
-        const teamIds = new Set(w.groupTeams.filter((gt) => gt.groupId === g.id).map((gt) => gt.teamId));
-        const ms = leaders.managers.filter((m) => teamIds.has(m.team.id));
-        return { key: g.id, title: `${nm(locale, c)} · ${nm(locale, g)}`, top: ms.slice(0, 3), worst: ms.length > 3 ? ms[ms.length - 1] : undefined };
-      })))
-    .filter((x) => x.top.length > 0);
+  const groupManagers = leaders && statGw ? groupManagersOfWeek(w, statGw, leaders.managers) : [];
+  const weekHref = (stageId: number, competitionSlug: string) => {
+    const round = w.rounds.find((r) => r.stageId === stageId && r.gameweek === statGw);
+    return `/c/${competitionSlug}?stage=${stageId}&view=week${round ? `&round=${round.id}` : ""}`;
+  };
 
   return (
     <div className="flex flex-col gap-12">
@@ -139,21 +133,8 @@ export default async function Home() {
         <section className="flex flex-col gap-4">
           <SectionTitle title={t("home.groupManagers", { n: statGw! })} />
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-            {groupManagers.map(({ key, title, top, worst }) => (
-              <div key={key} className="card flex flex-col p-3">
-                <div className="mb-2 truncate text-[11px] font-bold uppercase tracking-widest text-neon">{title}</div>
-                <ol className="flex flex-col divide-y divide-line/15">
-                  {top.map((m, i) => (
-                    <ManagerLine key={m.member.id} m={m} rank={i + 1} highlight={i === 0 ? "text-gold" : "text-muted"} t={t} />
-                  ))}
-                </ol>
-                {worst && (
-                  <div className="mt-2 border-t border-danger/30 pt-2">
-                    <div className="mb-1 text-[10px] font-bold uppercase tracking-widest text-danger">{t("home.worst")}</div>
-                    <ManagerLine m={worst} rank={null} highlight="text-danger" t={t} />
-                  </div>
-                )}
-              </div>
+            {groupManagers.map(({ comp, stage, group, managers }) => (
+              <GroupManagersCard key={group.id} title={`${nm(locale, comp)} · ${nm(locale, group)}`} managers={managers} limit={3} moreHref={weekHref(stage.id, comp.slug)} />
             ))}
           </div>
           <p className="text-[11px] text-muted">{t("home.netNote")}{live ? ` · ${t("home.provisional")}` : ""}</p>
@@ -219,25 +200,6 @@ export default async function Home() {
         )}
       </section>
     </div>
-  );
-}
-
-type Leader = NonNullable<Awaited<ReturnType<typeof gameweekLeaders>>>["managers"][number];
-
-function ManagerLine({ m, rank, highlight, t }: { m: Leader; rank: number | null; highlight: string; t: T }) {
-  return (
-    <li className="flex list-none items-center gap-2 py-1.5">
-      {rank !== null && <span className={`w-4 text-center font-display text-lg font-bold ${highlight}`}>{rank}</span>}
-      <Crest team={m.team} size={22} />
-      <div className="min-w-0 flex-1">
-        {/* dir="auto": Latin names truncate at their end even inside the Arabic layout */}
-        <div dir="auto" className="truncate text-start text-sm font-semibold">{m.member.playerName}</div>
-        <div className="truncate text-[11px] text-muted"><TeamLink team={m.team} /> · <bdi>{m.member.entryName}</bdi></div>
-      </div>
-      {m.hit > 0 && <span className="text-[10px] text-danger">−{m.hit}</span>}
-      {m.chip && <span className="rounded bg-neon/15 px-1 text-[10px] text-neon">{t(`chipShort.${m.chip}` as TKey)}</span>}
-      <span className={`font-display text-xl font-bold tabular-nums ${rank === null ? "text-danger" : ""}`}>{m.net}</span>
-    </li>
   );
 }
 
