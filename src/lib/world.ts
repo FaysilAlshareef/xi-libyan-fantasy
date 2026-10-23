@@ -237,8 +237,8 @@ export function sourceOptions(w: World, t: T, locale: Locale): { value: string; 
 }
 
 export function currentGameweekFromState(w: World): number | null {
-  const live = w.gwState.filter((s) => s.liveSyncedAt && !s.finalSyncedAt).map((s) => s.gameweek);
+  const live = w.gwState.filter((s) => s.liveSyncedAt && !s.endedAt && !s.finalSyncedAt).map((s) => s.gameweek);
   if (live.length) return Math.max(...live);
-  const fin = w.gwState.filter((s) => s.finalSyncedAt).map((s) => s.gameweek);
+  const fin = w.gwState.filter((s) => s.endedAt || s.finalSyncedAt).map((s) => s.gameweek);
   return fin.length ? Math.max(...fin) : null;
 }

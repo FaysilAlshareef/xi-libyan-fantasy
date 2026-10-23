@@ -102,10 +102,10 @@ export default async function AdminHome() {
           <div className="grid grid-cols-6 gap-1.5 sm:grid-cols-[repeat(13,minmax(0,1fr))]">
             {events.map((e) => {
               const s = stateOf(e.id);
-              const color = s?.finalSyncedAt ? "border-green/60 text-green" : s?.liveSyncedAt ? "border-danger/60 text-danger" : e.finished ? "border-amber/60 text-amber" : "border-line/30 text-muted";
+              const color = s?.finalSyncedAt ? "border-green/60 text-green" : s?.endedAt ? "border-neon/60 text-neon" : s?.liveSyncedAt ? "border-danger/60 text-danger" : e.finished ? "border-amber/60 text-amber" : "border-line/30 text-muted";
               return (
                 <div key={e.id} className={`rounded border px-1 py-1 text-center text-xs ${color} ${e.is_current ? "ring-1 ring-neon" : ""}`}
-                  title={s?.finalSyncedAt ? t("ov.tip.final", { at: when(s.finalSyncedAt) }) : s?.liveSyncedAt ? t("ov.tip.live", { at: when(s.liveSyncedAt) }) : e.finished ? t("ov.tip.unsynced") : t("ov.tip.upcoming")}>
+                  title={s?.finalSyncedAt ? t("ov.tip.final", { at: when(s.finalSyncedAt) }) : s?.endedAt ? t("ov.tip.ended", { at: when(s.endedAt) }) : s?.liveSyncedAt ? t("ov.tip.live", { at: when(s.liveSyncedAt) }) : e.finished ? t("ov.tip.unsynced") : t("ov.tip.upcoming")}>
                   {e.id}
                 </div>
               );
@@ -114,6 +114,7 @@ export default async function AdminHome() {
         )}
         <div className="flex flex-wrap gap-4 text-xs text-muted">
           <span><span className="text-green">■</span> {t("ov.legend.final")}</span>
+          <span><span className="text-neon">■</span> {t("ov.legend.ended")}</span>
           <span><span className="text-danger">■</span> {t("ov.legend.live")}</span>
           <span><span className="text-amber">■</span> {t("ov.legend.unsynced")}</span>
         </div>

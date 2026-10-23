@@ -32,7 +32,7 @@ function upsertEntryGw(v: typeof schema.entryGameweeks.$inferInsert) {
   });
 }
 
-async function setGwState(gw: number, patch: { liveSyncedAt?: Date | null; finalSyncedAt?: Date | null }) {
+async function setGwState(gw: number, patch: { liveSyncedAt?: Date | null; endedAt?: Date | null; finalSyncedAt?: Date | null }) {
   await db.insert(schema.gameweekState).values({ seasonId: await sid(), gameweek: gw, ...patch })
     .onConflictDoUpdate({ target: [schema.gameweekState.seasonId, schema.gameweekState.gameweek], set: patch });
 }
@@ -109,7 +109,7 @@ export async function syncFinal(onlyGws?: number[], onlyEntries?: number[]): Pro
 
   const gws = [...finished.entries()].filter(([gw]) => wanted(gw));
   for (const [gw, checked] of gws) {
-    await setGwState(gw, checked ? { finalSyncedAt: now } : { liveSyncedAt: now, finalSyncedAt: null });
+    await setGwState(gw, checked ? { finalSyncedAt: now } : { liveSyncedAt: now, endedAt: now, finalSyncedAt: null });
   }
   const r = await recomputeAll();
   const msg = `final sync: ${ids.length} managers, ${rows} rows, ${failed} failed, ${r.fixtures} fixtures updated`;
@@ -139,9 +139,10 @@ export async function syncLive(gw: number): Promise<string> {
     })];
   });
   if (stmts.length) await db.batch(stmts as [typeof stmts[number], ...typeof stmts]);
-  await setGwState(gw, { liveSyncedAt: now });
+  // Once the last match is over the gameweek stops being live; FPL's official numbers replace these later.
+  await setGwState(gw, { liveSyncedAt: now, endedAt: ctx.allFinished ? now : null });
   const r = await recomputeAll();
-  const msg = `live GW${gw}: ${stmts.length} managers, ${r.fixtures} fixtures updated`;
+  const msg = `live GW${gw}: ${stmts.length} managers, ${r.fixtures} fixtures updated${ctx.allFinished ? ", all matches over" : ""}`;
   await log("live", true, msg);
   return msg;
 }
@@ -165,6 +166,8 @@ export async function ensureFresh(): Promise<void> {
       await syncFinal([cur.id]);
       return;
     }
+    // All matches over: nothing changes until FPL checks the data, so stop polling.
+    if (state?.endedAt) return;
     const last = state?.liveSyncedAt?.getTime() ?? 0;
     if (Date.now() - last < LIVE_TTL_MS) return;
     // Claim the refresh so concurrent visitors don't all hit FPL.

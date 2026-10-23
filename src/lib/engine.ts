@@ -34,7 +34,7 @@ export function teamScore(
 
 function gwStatus(w: World, gw: number): Fixture["status"] {
   const s = w.gwState.find((x) => x.gameweek === gw);
-  if (s?.finalSyncedAt) return "final";
+  if (s?.finalSyncedAt || s?.endedAt) return "final";
   if (s?.liveSyncedAt) return "live";
   return "scheduled";
 }

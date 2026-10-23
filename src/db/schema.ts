@@ -259,6 +259,8 @@ export const gameweekState = sqliteTable(
     seasonId: integer("season_id").notNull().default(1),
     gameweek: integer("gameweek").notNull(),
     liveSyncedAt: integer("live_synced_at", { mode: "timestamp" }),
+    /** Every PL match of the gameweek is over (bonus confirmed): no longer live, waiting for FPL's data check. */
+    endedAt: integer("ended_at", { mode: "timestamp" }),
     finalSyncedAt: integer("final_synced_at", { mode: "timestamp" }),
   },
   (t) => [primaryKey({ columns: [t.seasonId, t.gameweek] })],

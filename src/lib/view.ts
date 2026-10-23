@@ -43,7 +43,7 @@ export function fixturesInGameweek(w: World, gw: number) {
 /** Live status of a gameweek for the refresh banner. */
 export function liveInfo(w: World, gw: number | null | undefined) {
   const s = gw ? w.gwState.find((x) => x.gameweek === gw) : undefined;
-  const live = !!s?.liveSyncedAt && !s.finalSyncedAt;
+  const live = !!s?.liveSyncedAt && !s.endedAt && !s.finalSyncedAt;
   return { live, syncedAt: live ? s!.liveSyncedAt!.toISOString() : null };
 }
 

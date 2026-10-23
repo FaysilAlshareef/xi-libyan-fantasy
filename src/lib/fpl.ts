@@ -127,6 +127,8 @@ export type LiveContext = {
   elementTeam: Map<number, number>;
   /** True when every fixture of that PL team in the gameweek is over (or it has none). */
   teamDone: (plTeam: number) => boolean;
+  /** Every fixture of the gameweek is finished with bonus confirmed, so live points won't change any more. */
+  allFinished: boolean;
 };
 
 export async function buildLiveContext(gw: number): Promise<LiveContext> {
@@ -140,7 +142,7 @@ export async function buildLiveContext(gw: number): Promise<LiveContext> {
       pending.add(f.team_a);
     }
   }
-  return { stats, elementTeam, teamDone: (t) => !pending.has(t) };
+  return { stats, elementTeam, teamDone: (t) => !pending.has(t), allFinished: fx.length > 0 && fx.every((f) => f.finished) };
 }
 
 /**
