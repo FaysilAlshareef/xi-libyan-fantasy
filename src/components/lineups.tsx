@@ -2,7 +2,7 @@ import type { Team } from "@/db/schema";
 import type { T, TKey } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n-server";
 import type { DiffRow, LineupPlayer, ManagerLineup } from "@/lib/lineups";
-import { Crest } from "./ui";
+import { Crest, NumSeq } from "./ui";
 
 const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0");
 
@@ -40,7 +40,7 @@ export async function PlayerDiff({ home, away, rows, shared, labels }: { home: T
                       <span className="min-w-0 truncate text-sm">
                         <bdi className="font-semibold">{r.name}</bdi> <span className="text-[11px] text-muted">{r.club} · {t(`pos.${r.type}` as TKey)}</span>
                       </span>
-                      <bdi dir="ltr" className="text-center text-sm tabular-nums">{own(r)}<span className="text-muted">–{other(r)}</span></bdi>
+                      <span className="text-center text-sm"><NumSeq values={[own(r), <span key="o" className="text-muted">{other(r)}</span>]} /></span>
                       <span className="text-center text-sm tabular-nums text-muted">{r.points}</span>
                       <bdi dir="ltr" className={`text-center font-display text-lg font-bold tabular-nums ${r.impact ? "text-win" : "text-muted"}`}>{signed(Math.abs(r.impact))}</bdi>
                     </li>
@@ -63,7 +63,7 @@ export async function PlayerDiff({ home, away, rows, shared, labels }: { home: T
           <div className="flex flex-wrap justify-center gap-1.5">
             {shared.map((r) => (
               <span key={r.element} className="rounded-full border border-line/30 px-2 py-0.5 text-xs text-muted">
-                <bdi>{r.name}</bdi> <bdi dir="ltr" className="tabular-nums">{r.home}–{r.away}</bdi>
+                <bdi>{r.name}</bdi> <NumSeq values={[r.home, r.away]} />
               </span>
             ))}
           </div>

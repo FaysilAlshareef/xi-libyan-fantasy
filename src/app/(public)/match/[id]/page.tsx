@@ -71,7 +71,9 @@ export default async function MatchPage({ params }: PageProps<"/match/[id]">) {
               <span className="winner-pill rounded-full px-3 py-0.5 font-display text-sm font-bold tracking-widest">{winner ? t("c.win", { team: winner.short }) : t("c.draw")}</span>
             ) : <span className="text-xs uppercase tracking-widest text-muted">{t("c.upcoming")}</span>}
             {agg && tie && (
-              <span className="text-xs text-muted">{t("ko.aggregate", { a: agg.aggA, b: agg.aggB })}{agg.decided && agg.winnerId ? ` · ${t("ko.through", { team: w.teamById.get(agg.winnerId)?.short ?? "" })}` : ""}</span>
+              <span className="text-xs text-muted">{t("ko.aggregateLabel")}{" "}
+                <ScoreText locale={locale} home={f.homeTeamId === tie.teamAId ? agg.aggA : agg.aggB} away={f.homeTeamId === tie.teamAId ? agg.aggB : agg.aggA} />
+                {agg.decided && agg.winnerId ? ` · ${t("ko.through", { team: w.teamById.get(agg.winnerId)?.short ?? "" })}` : ""}</span>
             )}
           </div>
           <ScoreSide team={away} won={!!away && winner === away} t={t} locale={locale} />

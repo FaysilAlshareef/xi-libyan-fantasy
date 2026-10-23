@@ -5,7 +5,7 @@ import { SIDE_COLORS } from "@/components/side-colors";
 import { PlayerDiff } from "@/components/lineups";
 import { MatchTable } from "@/components/match-table";
 import { SearchSelect } from "@/components/search-select";
-import { Crest, Empty, Heading } from "@/components/ui";
+import { Crest, Empty, Heading, NumSeq } from "@/components/ui";
 import { headToHead, managerStats, record, seasonEntries, teamStats, weeksWon, type SideStats } from "@/lib/compare";
 import { memberActive } from "@/lib/engine";
 import { nm, type T, type TKey } from "@/lib/i18n";
@@ -150,10 +150,16 @@ async function Comparison({ w, sides, mode, t }: { w: World; sides: [Side, Side]
           </Link>
         ))}
         <div className="order-2 flex flex-col items-center gap-1">
-          <div className="whitespace-nowrap font-display text-4xl font-bold tabular-nums sm:text-5xl"><bdi dir="ltr">{ww.aWins}–{ww.bWins}</bdi></div>
-          <div className="max-w-24 text-center text-[11px] text-muted sm:max-w-32">{t("cmp.weeksWon", { n: ww.level })}</div>
+          <NumSeq values={[ww.aWins, ww.bWins]} className="font-display text-4xl font-bold sm:text-5xl" />
+          <div className="text-center text-[11px] leading-tight text-muted">
+            {t("cmp.weeksWon")}
+            {ww.level > 0 && <div>{t("cmp.weeksLevel", { n: ww.level })}</div>}
+          </div>
           {h2hRec && h2hRec.played > 0 && (
-            <div className="mt-1 text-center text-xs text-muted">{t("cmp.h2h")}: <bdi dir="ltr" className="font-bold text-text">{h2hRec.won}–{h2hRec.drawn}–{h2hRec.lost}</bdi></div>
+            <div className="mt-2 flex flex-col items-center text-center text-[11px] leading-tight text-muted">
+              <span>{t("cmp.h2h", { a: A.label })}</span>
+              <WDL r={h2hRec} className="text-sm font-bold text-text" />
+            </div>
           )}
         </div>
       </section>
@@ -213,12 +219,9 @@ async function Comparison({ w, sides, mode, t }: { w: World; sides: [Side, Side]
   );
 }
 
-function WDL({ r }: { r: { won: number; drawn: number; lost: number } }) {
-  return (
-    <bdi dir="ltr" className="inline-flex gap-1">
-      <span className="text-green">{r.won}</span>–<span>{r.drawn}</span>–<span className="text-danger">{r.lost}</span>
-    </bdi>
-  );
+/** Won–drawn–lost in the page's reading order, matching the "W–D–L" / "ف–ت–خ" labels. */
+function WDL({ r, className = "" }: { r: { won: number; drawn: number; lost: number }; className?: string }) {
+  return <NumSeq className={className} values={[<span key="w" className="text-green">{r.won}</span>, r.drawn, <span key="l" className="text-danger">{r.lost}</span>]} />;
 }
 
 function Chips({ chips, t }: { chips: { gw: number; chip: string }[]; t: T }) {

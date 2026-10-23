@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SideSelect, Submit } from "@/components/admin-client";
+import { NumSeq } from "@/components/ui";
 import { loadWorld, sourceLabel, sourceOptions, tieResult, zonesOf, type World } from "@/lib/world";
 import type { Stage } from "@/db/schema";
 import { lbl, nm, type Locale, type T } from "@/lib/i18n";
@@ -289,7 +290,7 @@ function KnockoutAdmin({ w, stage, back, t, locale }: P) {
               <div className="flex flex-wrap items-center gap-3 text-sm">
                 <span className="font-display text-lg font-bold">{lbl(locale, tie)}</span>
                 <span>{a?.short ?? <i className="text-muted">{sourceLabel(w, tie.sourceA, t, locale)}</i>}</span>
-                <span className="tabular-nums text-neon" dir="ltr">{r.aggA} : {r.aggB}</span>
+                <NumSeq values={[r.aggA, r.aggB]} sep=":" className="gap-1 text-neon" />
                 <span>{b?.short ?? <i className="text-muted">{sourceLabel(w, tie.sourceB, t, locale)}</i>}</span>
                 {r.decided && r.winnerId && <span className="text-green">{t("ko.through", { team: w.teamById.get(r.winnerId)?.short ?? "" })}</span>}
               </div>

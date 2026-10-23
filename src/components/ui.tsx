@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Fragment } from "react";
 import type { Team } from "@/db/schema";
 import { getI18n } from "@/lib/i18n-server";
 
@@ -79,6 +80,24 @@ export async function TeamLink({ team, className = "" }: { team?: Team | null; c
 }
 
 export { LiveBadge, WinnerPill } from "./badges";
+
+/**
+ * Numbers that belong to sides or labels laid out in the page's direction (A–B, W–D–L): the first value sits
+ * on the start side, so in Arabic it is on the right, next to the first side and under the first label.
+ * A flex row instead of text, so bidi can't reorder the digits.
+ */
+export function NumSeq({ values, sep = "–", className = "" }: { values: React.ReactNode[]; sep?: string; className?: string }) {
+  return (
+    <span className={`inline-flex items-baseline gap-[0.15em] whitespace-nowrap tabular-nums ${className}`}>
+      {values.map((v, i) => (
+        <Fragment key={i}>
+          {i > 0 && <span aria-hidden>{sep}</span>}
+          <span>{v}</span>
+        </Fragment>
+      ))}
+    </span>
+  );
+}
 
 export function Pad2(n: number) {
   return String(n).padStart(2, "0");
