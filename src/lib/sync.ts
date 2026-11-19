@@ -4,11 +4,13 @@ import {
   STRIPPABLE_CHIPS, buildLiveContext, getBootstrap, getHistory, getPicks, mapLimit, scorePicks,
   type FplPick, type LiveContext,
 } from "./fpl";
+import { memo } from "./cache";
 import { recomputeAll } from "./engine";
 import { currentSeason } from "./season";
 
 /** FPL only serves the season being played, so every sync writes to the current season. */
-const sid = async () => (await currentSeason()).id;
+// Cached: it is read on every match page and live check; changing the season clears the cache.
+const sid = async () => (await memo("season:current", currentSeason)).id;
 
 const LIVE_TTL_MS = 2 * 60_000;
 const FRESH_CHECK_MS = 30_000;
