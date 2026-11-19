@@ -19,4 +19,5 @@ jobs:
       - name: Run the sync
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
-        run: curl -fsS -m 600 -H "Authorization: Bearer $CRON_SECRET" "${{ vars.SITE_URL }}/api/cron/sync"
+        run: |
+          curl -fsS -m 600 -H "Authorization: Bearer $CRON_SECRET" "${{ vars.SITE_URL }}/api/cron/sync"
