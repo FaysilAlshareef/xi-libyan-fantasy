@@ -3,10 +3,10 @@
  * from the database on each request; now one load serves every request until the data changes.
  *
  * Writes made by this server call `dataChanged()`, so visitors see them straight away.
- * The TTL only bounds how stale a page can be after writes made elsewhere
+ * The 10-minute TTL only bounds how stale a page can be after writes made elsewhere
  * (another server instance, or the import scripts run from a laptop).
  */
-const TTL_MS = 60_000;
+const TTL_MS = 10 * 60_000;
 
 type Entry = { at: number; value: Promise<unknown> };
 

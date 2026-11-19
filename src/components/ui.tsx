@@ -49,6 +49,14 @@ function Star({ gold }: { gold?: boolean }) {
   );
 }
 
+/** Premier League badges come in 25/50/70/100 px; pick the smallest that stays sharp on 2x screens. */
+function badgeAt(url: string, size: number) {
+  const m = url.match(/^(https:\/\/resources\.premierleague\.com\/premierleague\/badges\/)\d+(\/t\d+\.png)$/);
+  if (!m) return url;
+  const px = size * 2 <= 50 ? 50 : size * 2 <= 70 ? 70 : 100;
+  return `${m[1]}${px}${m[2]}`;
+}
+
 const crestColors = ["#1e9bff", "#e8b64c", "#3ee08f", "#ff5470", "#a86bff", "#ff8a3d", "#2dd4bf", "#f472b6"];
 
 export function Crest({ team, size = 40 }: { team?: Pick<Team, "short" | "logoUrl" | "id"> | null; size?: number }) {
@@ -56,8 +64,9 @@ export function Crest({ team, size = 40 }: { team?: Pick<Team, "short" | "logoUr
     return <div style={{ width: size, height: size }} className="rounded-full border border-dashed border-line grid place-items-center text-muted text-xs shrink-0">?</div>;
   }
   if (team.logoUrl) {
+    // Lazy so React doesn't preload every badge on the page ahead of the page's own files.
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={team.logoUrl} alt="" width={size} height={size} style={{ width: size, height: size }} className="object-contain shrink-0 drop-shadow-[0_2px_4px_rgba(0,0,0,0.6)]" />;
+    return <img src={badgeAt(team.logoUrl, size)} alt="" width={size} height={size} loading="lazy" decoding="async" style={{ width: size, height: size }} className="object-contain shrink-0 drop-shadow-[0_2px_4px_rgba(0,0,0,0.6)]" />;
   }
   const c = crestColors[team.id % crestColors.length];
   return (
