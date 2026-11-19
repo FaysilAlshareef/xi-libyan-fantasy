@@ -9,6 +9,7 @@ import {
   audit, checkSetupKey, createSession, currentAdmin, destroySession, hasAnyAdmin, hashPassword, normalizeUsername,
   requireAdmin, requireOwner, validatePassword, validateUsername, verifyPassword,
 } from "@/lib/auth";
+import { dataChanged } from "@/lib/cache";
 import { recomputeAll } from "@/lib/engine";
 import { getBootstrap, getEntry } from "@/lib/fpl";
 import { lbl, nm, type Locale, type T, type TKey } from "@/lib/i18n";
@@ -28,8 +29,14 @@ const num = (fd: FormData, k: string) => {
 const bool = (fd: FormData, k: string) => fd.get(k) === "on" || fd.get(k) === "true";
 const opt = (fd: FormData, k: string) => str(fd, k) || null;
 
-function done(fd: FormData, msg?: string, error = false): never {
+/** After a change: drop cached league data and re-render every page. */
+function refreshSite() {
+  dataChanged();
   revalidatePath("/", "layout");
+}
+
+function done(fd: FormData, msg?: string, error = false): never {
+  refreshSite();
   const back = str(fd, "back") || "/admin";
   const sep = back.includes("?") ? "&" : "?";
   redirect(msg ? `${back}${sep}${error ? "error" : "msg"}=${encodeURIComponent(msg)}` : back);
@@ -416,7 +423,7 @@ export async function saveCompetition(fd: FormData) {
   } catch (e) {
     done(fd, (e as Error).message, true);
   }
-  revalidatePath("/", "layout");
+  refreshSite();
   redirect(`/admin/competitions/${newId}?msg=${encodeURIComponent(t(id ? "m.compSavedFlash" : "m.compCreatedFlash"))}`);
 }
 
@@ -426,7 +433,7 @@ export async function deleteCompetition(fd: FormData) {
   const [c] = await db.select().from(schema.competitions).where(eq(schema.competitions.id, num(fd, "id")!));
   await db.delete(schema.competitions).where(eq(schema.competitions.id, num(fd, "id")!));
   await audit(admin, "act.deleteComp", t("m.compDeleted", { name: nm(locale, c) }));
-  revalidatePath("/", "layout");
+  refreshSite();
   redirect(`/admin/competitions?msg=${encodeURIComponent(t("m.compDeleted", { name: nm(locale, c) }))}`);
 }
 
@@ -776,7 +783,7 @@ export async function runImport(prev: ImportState, fd: FormData): Promise<Import
       if (report.newEntries?.length) await syncFinal(undefined, report.newEntries).catch(() => {});
       await recomputeAll();
       await audit(admin, kind === "teams" ? "act.importTeams" : "act.importFixtures", report.summary);
-      revalidatePath("/", "layout");
+      refreshSite();
     }
     return { report, text, kind, nonce: prev.nonce + 1 };
   } catch (e) {

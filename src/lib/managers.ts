@@ -1,8 +1,7 @@
 import "server-only";
-import { eq } from "drizzle-orm";
-import { db, schema } from "@/db";
 import type { Member, Team } from "@/db/schema";
 import { memberActive } from "./engine";
+import { seasonEntryRows } from "./view";
 import type { World } from "./world";
 
 export type ManagerTotal = {
@@ -37,7 +36,7 @@ export async function competitionManagerTotals(w: World, competitionId: number):
   }
   if (!played.size) return [];
 
-  const rows = await db.select().from(schema.entryGameweeks).where(eq(schema.entryGameweeks.seasonId, w.season.id));
+  const rows = await seasonEntryRows(w.season.id);
   const entries = new Map(rows.map((e) => [`${e.fplEntryId}:${e.gameweek}`, e]));
 
   return w.members

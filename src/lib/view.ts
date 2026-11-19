@@ -1,11 +1,15 @@
 import "server-only";
-import { and, eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
+import type { Competition, Season } from "@/db/schema";
 import { cookies } from "next/headers";
+import { memo } from "./cache";
 import { getBootstrap } from "./fpl";
-import { SEASON_COOKIE } from "./season";
+import { SEASON_COOKIE, allSeasons, currentSeason } from "./season";
 import { ensureFresh } from "./sync";
 import { currentGameweekFromState, loadWorld, type World } from "./world";
+
+type EntryRow = typeof schema.entryGameweeks.$inferSelect;
 
 /** Season a visitor is browsing (cookie set by the season switcher); undefined = current. */
 export async function viewedSeasonId(): Promise<number | undefined> {
@@ -13,10 +17,24 @@ export async function viewedSeasonId(): Promise<number | undefined> {
   return Number.isInteger(v) && v > 0 ? v : undefined;
 }
 
-/** Load data for a public page, refreshing live scores first when they are stale. */
+/** Load data for a public page, refreshing live scores first when they are stale. Read-only: shared between requests. */
 export async function getPublicWorld(): Promise<World> {
   await ensureFresh();
-  return loadWorld(await viewedSeasonId());
+  const seasonId = await viewedSeasonId();
+  return memo(`world:${seasonId ?? "current"}`, () => loadWorld(seasonId));
+}
+
+/** Every manager's points row of a season (a few thousand rows), shared between requests. */
+export function seasonEntryRows(seasonId: number): Promise<EntryRow[]> {
+  return memo(`entries:${seasonId}`, () => db.select().from(schema.entryGameweeks).where(eq(schema.entryGameweeks.seasonId, seasonId)));
+}
+
+/** Seasons and competitions for the site header. */
+export function navData(): Promise<{ seasons: Season[]; current: Season; competitions: Competition[] }> {
+  return memo("nav", async () => {
+    const [seasons, current, competitions] = await Promise.all([allSeasons(), currentSeason(), db.select().from(schema.competitions)]);
+    return { seasons, current, competitions };
+  });
 }
 
 export async function currentGameweek(w: World): Promise<number | null> {
@@ -54,8 +72,8 @@ export const sortMembers = <T extends { sort: number; id: number; isCaptain: boo
 export async function gameweekLeaders(w: World, gw: number, countChips = true) {
   const active = w.members.filter((m) => m.fromGw <= gw && (m.toGw === null || gw < m.toGw) && !w.teamById.get(m.teamId)?.removed);
   if (!active.length) return { managers: [], teams: [] };
-  const rows = await db.select().from(schema.entryGameweeks)
-    .where(and(eq(schema.entryGameweeks.seasonId, w.season.id), eq(schema.entryGameweeks.gameweek, gw), inArray(schema.entryGameweeks.fplEntryId, active.map((m) => m.fplEntryId))));
+  const ids = new Set(active.map((m) => m.fplEntryId));
+  const rows = (await seasonEntryRows(w.season.id)).filter((r) => r.gameweek === gw && ids.has(r.fplEntryId));
   const byEntry = new Map(rows.map((r) => [r.fplEntryId, r]));
   const managers = active
     .flatMap((m) => {

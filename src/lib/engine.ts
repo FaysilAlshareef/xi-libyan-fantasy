@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Fixture, Member } from "@/db/schema";
+import { dataChanged } from "./cache";
 import { loadWorld, resolveSource, type World } from "./world";
 
 type EntryRow = typeof schema.entryGameweeks.$inferSelect;
@@ -100,5 +101,7 @@ export async function recomputeAll(seasonId?: number): Promise<{ fixtures: numbe
     }),
   ];
   if (stmts.length) await db.batch(stmts as [typeof stmts[number], ...typeof stmts]);
+  // Every sync and admin change ends here, after points and scores were written.
+  dataChanged();
   return { fixtures: changedFixtures.size, ties: changedTies.size };
 }

@@ -1,8 +1,8 @@
 import "server-only";
-import { eq } from "drizzle-orm";
-import { db, schema } from "@/db";
+import type { schema } from "@/db";
 import type { Fixture, Member } from "@/db/schema";
 import { memberActive } from "./engine";
+import { seasonEntryRows } from "./view";
 import type { World } from "./world";
 
 type EntryRow = typeof schema.entryGameweeks.$inferSelect;
@@ -10,7 +10,7 @@ export type Week = { gw: number; value: number; live: boolean; chip: string | nu
 export type SideStats = { weeks: Week[]; total: number; avg: number; best: Week | null; worst: Week | null; hits: number; chips: { gw: number; chip: string }[] };
 
 export async function seasonEntries(w: World): Promise<Map<string, EntryRow>> {
-  const rows = await db.select().from(schema.entryGameweeks).where(eq(schema.entryGameweeks.seasonId, w.season.id));
+  const rows = await seasonEntryRows(w.season.id);
   return new Map(rows.map((r) => [`${r.fplEntryId}:${r.gameweek}`, r]));
 }
 

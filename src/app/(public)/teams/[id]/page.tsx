@@ -1,10 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { and, eq, inArray } from "drizzle-orm";
-import { db, schema } from "@/db";
 import { Crest, Empty, LiveBadge } from "@/components/ui";
 import { PointsChart } from "@/components/points-chart";
-import { getPublicWorld, sortMembers } from "@/lib/view";
+import { getPublicWorld, seasonEntryRows, sortMembers } from "@/lib/view";
 import { memberActive } from "@/lib/engine";
 import { lbl, nm, type TKey } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n-server";
@@ -22,9 +20,8 @@ export default async function TeamPage({ params }: PageProps<"/teams/[id]">) {
   if (!team) notFound();
   const members = sortMembers(w.members.filter((m) => m.teamId === id));
   const entryIds = members.map((m) => m.fplEntryId);
-  const rows = entryIds.length
-    ? await db.select().from(schema.entryGameweeks).where(and(eq(schema.entryGameweeks.seasonId, w.season.id), inArray(schema.entryGameweeks.fplEntryId, entryIds)))
-    : [];
+  const idSet = new Set(entryIds);
+  const rows = (await seasonEntryRows(w.season.id)).filter((r) => idSet.has(r.fplEntryId));
   const byKey = new Map(rows.map((r) => [`${r.fplEntryId}:${r.gameweek}`, r]));
   const gws = [...new Set(rows.map((r) => r.gameweek))].sort((a, b) => b - a);
 

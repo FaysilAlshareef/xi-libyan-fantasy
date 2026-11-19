@@ -11,6 +11,8 @@ import { currentSeason } from "./season";
 const sid = async () => (await currentSeason()).id;
 
 const LIVE_TTL_MS = 2 * 60_000;
+const FRESH_CHECK_MS = 30_000;
+const freshness = ((globalThis as unknown as { __freshness?: { checkedAt?: number } }).__freshness ??= {});
 
 async function log(kind: string, ok: boolean, message: string) {
   await db.insert(schema.syncLog).values({ kind, ok, message: message.slice(0, 1000) });
@@ -152,6 +154,9 @@ export async function syncLive(gw: number): Promise<string> {
  * and promotes it to final once FPL confirms the data. Never throws.
  */
 export async function ensureFresh(): Promise<void> {
+  // The check itself costs several database reads, so run it at most every 30 seconds per server.
+  if (Date.now() - (freshness.checkedAt ?? 0) < FRESH_CHECK_MS) return;
+  freshness.checkedAt = Date.now();
   try {
     const boot = await getBootstrap();
     const cur = boot.events.find((e) => e.is_current);

@@ -1,19 +1,17 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { db, schema } from "@/db";
 import { BrandMark } from "@/components/ui";
 import { NavLinks, NavProgress } from "@/components/public-client";
 import { LangSwitch, SeasonSwitch } from "@/components/i18n-client";
-import { allSeasons, currentSeason } from "@/lib/season";
-import { viewedSeasonId } from "@/lib/view";
+import { navData, viewedSeasonId } from "@/lib/view";
 import { nm } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n-server";
 
 export default async function PublicLayout({ children }: LayoutProps<"/">) {
   const { t, locale } = await getI18n();
-  const [seasons, current, viewedId] = await Promise.all([allSeasons(), currentSeason(), viewedSeasonId()]);
+  const [{ seasons, current, competitions }, viewedId] = await Promise.all([navData(), viewedSeasonId()]);
   const viewing = seasons.find((s) => s.id === viewedId) ?? current;
-  const comps = (await db.select().from(schema.competitions)).filter((c) => c.seasonId === viewing.id);
+  const comps = competitions.filter((c) => c.seasonId === viewing.id);
   comps.sort((a, b) => a.sort - b.sort || a.id - b.id);
   return (
     <div className="flex min-h-full flex-col">
