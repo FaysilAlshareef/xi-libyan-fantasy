@@ -1,0 +1,29 @@
+# Render Blueprint: the site as one free web service in Frankfurt (closest Render region to the
+# Turso database in Dublin). Render builds and deploys every push to master.
+# Values marked `sync: false` are asked for once, when the Blueprint is created.
+services:
+  - type: web
+    name: xi-libyan-fantasy
+    runtime: node
+    plan: free
+    region: frankfurt
+    branch: master
+    autoDeployTrigger: commit
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: SESSION_SECRET
+        sync: false
+      - key: CRON_SECRET
+        sync: false
