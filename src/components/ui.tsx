@@ -49,11 +49,14 @@ function Star({ gold }: { gold?: boolean }) {
   );
 }
 
-/** Premier League badges come in 25/50/70/100 px; pick the smallest that stays sharp on 2x screens. */
+/**
+ * Smallest Premier League badge that stays sharp on 2x screens. Only 50 and 100 px exist for
+ * every club: the 70 px size is missing (403) for several lower-league clubs, e.g. Plymouth.
+ */
 function badgeAt(url: string, size: number) {
   const m = url.match(/^(https:\/\/resources\.premierleague\.com\/premierleague\/badges\/)\d+(\/t\d+\.png)$/);
   if (!m) return url;
-  const px = size * 2 <= 50 ? 50 : size * 2 <= 70 ? 70 : 100;
+  const px = size * 2 <= 50 ? 50 : 100;
   return `${m[1]}${px}${m[2]}`;
 }
 
