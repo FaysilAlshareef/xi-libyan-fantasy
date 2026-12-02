@@ -41,8 +41,16 @@ export type Ratings = {
   /** few hits */ dis: number;
   /** few points left on the bench */ ben: number;
   tier: "icon" | "gold" | "silver" | "bronze";
+  /** What each rating was made from, for the breakdown on the player's page. */
+  basis: Record<RatingKey, RatingBasis>;
 };
 export const RATING_KEYS = ["pts", "frm", "con", "rnk", "dis", "ben"] as const;
+export type RatingKey = (typeof RATING_KEYS)[number];
+/** Share of the overall each rating carries. */
+export const RATING_WEIGHTS: Record<RatingKey, number> = { rnk: 0.3, pts: 0.25, frm: 0.15, con: 0.1, dis: 0.1, ben: 0.1 };
+/** The number a rating came from, and the share of the league he beats on it (null when not compared with the league). */
+export type RatingBasis = { value: number | null; beat: number | null; fallback?: boolean };
+export const RANK_EXAMPLES = [1_000, 10_000, 100_000, 1_000_000, 10_000_000];
 
 /** Share of `values` below `v` (ties count half), 0–1. */
 function percentile(values: number[], v: number) {
@@ -53,8 +61,8 @@ function percentile(values: number[], v: number) {
 }
 const scale = (pct: number) => Math.round(45 + 54 * Math.min(1, Math.max(0, pct)));
 /** 1k → 99, 10k → 88, 100k → 77, 1M → 66, 10M → 55. */
-const rankScore = (rank: number) => Math.max(40, Math.min(99, Math.round(99 - 11 * Math.log10(Math.max(rank, 1000) / 1000))));
-const tierOf = (overall: number): Ratings["tier"] => (overall >= 85 ? "icon" : overall >= 75 ? "gold" : overall >= 65 ? "silver" : "bronze");
+export const rankScore = (rank: number) => Math.max(40, Math.min(99, Math.round(99 - 11 * Math.log10(Math.max(rank, 1000) / 1000))));
+export const tierOf = (overall: number): Ratings["tier"] => (overall >= 85 ? "icon" : overall >= 75 ? "gold" : overall >= 65 ? "silver" : "bronze");
 
 function rate(list: Omit<PlayerSummary, "ratings">[]): Map<number, Ratings> {
   const played = list.filter((p) => p.gws > 0);
@@ -70,16 +78,33 @@ function rate(list: Omit<PlayerSummary, "ratings">[]): Map<number, Ratings> {
   const out = new Map<number, Ratings>();
   for (const p of list) {
     const s = stats.get(p.fplEntryId);
-    if (!s) { out.set(p.fplEntryId, { overall: 45, pts: 45, frm: 45, con: 45, rnk: 45, dis: 45, ben: 45, tier: "bronze" }); continue; }
-    const pts = scale(percentile(avgs, s.avg));
+    if (!s) {
+      const none: RatingBasis = { value: null, beat: null, fallback: true };
+      out.set(p.fplEntryId, {
+        overall: 45, pts: 45, frm: 45, con: 45, rnk: 45, dis: 45, ben: 45, tier: "bronze",
+        basis: { pts: none, frm: none, con: none, rnk: none, dis: none, ben: none },
+      });
+      continue;
+    }
+    const beat = {
+      pts: percentile(avgs, s.avg), frm: percentile(forms, s.form), con: percentile(sds, -s.sd),
+      dis: percentile(hits, -s.hits), ben: s.bench === null ? null : percentile(benches, -s.bench),
+    };
+    const pts = scale(beat.pts);
     const r = {
-      pts, frm: scale(percentile(forms, s.form)), con: scale(percentile(sds, -s.sd)),
+      pts, frm: scale(beat.frm), con: scale(beat.con),
       // Without his FPL profile yet, his league scoring stands in for the global rank.
       rnk: s.rank ? rankScore(s.rank) : pts,
-      dis: scale(percentile(hits, -s.hits)), ben: s.bench === null ? 70 : scale(percentile(benches, -s.bench)),
+      dis: scale(beat.dis), ben: beat.ben === null ? 70 : scale(beat.ben),
     };
-    const overall = Math.round(0.3 * r.rnk + 0.25 * r.pts + 0.15 * r.frm + 0.1 * r.con + 0.1 * r.dis + 0.1 * r.ben);
-    out.set(p.fplEntryId, { ...r, overall, tier: tierOf(overall) });
+    const overall = Math.round(RATING_KEYS.reduce((sum, k) => sum + RATING_WEIGHTS[k] * r[k], 0));
+    const basis: Record<RatingKey, RatingBasis> = {
+      pts: { value: s.avg, beat: beat.pts }, frm: { value: s.form, beat: beat.frm }, con: { value: s.sd, beat: beat.con },
+      rnk: s.rank ? { value: s.rank, beat: null } : { value: null, beat: beat.pts, fallback: true },
+      dis: { value: s.hits, beat: beat.dis },
+      ben: s.bench === null ? { value: null, beat: null, fallback: true } : { value: s.bench, beat: beat.ben },
+    };
+    out.set(p.fplEntryId, { ...r, overall, tier: tierOf(overall), basis });
   }
   return out;
 }

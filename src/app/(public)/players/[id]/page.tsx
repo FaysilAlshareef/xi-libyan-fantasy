@@ -8,7 +8,7 @@ import { Crest, Empty, LiveBadge } from "@/components/ui";
 import { memo } from "@/lib/cache";
 import { fmtDate, fmtNum, lbl, nm, type Locale, type TKey } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n-server";
-import { playerAppearances, playerCareer, playerSummaries } from "@/lib/players";
+import { RATING_KEYS, RATING_WEIGHTS, playerAppearances, playerCareer, playerSummaries, type RatingKey } from "@/lib/players";
 import { syncProfiles } from "@/lib/sync";
 import { getPublicWorld } from "@/lib/view";
 import type { World } from "@/lib/world";
@@ -77,6 +77,8 @@ export default async function PlayerPage({ params }: PageProps<"/players/[id]">)
           <FplHighlights p={p} w={w} locale={locale} t={t} />
         </div>
       </section>
+
+      <RatingBreakdown p={p} locale={locale} t={t} />
 
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {tiles.map(([k, v, help]) => (
@@ -186,6 +188,77 @@ function clubName(w: World, locale: Locale, code: number | null, fallback: strin
   if (!code) return fallback;
   const team = w.teams.find((x) => x.logoUrl?.endsWith(`/t${code}.png`));
   return team ? nm(locale, team) : fallback;
+}
+
+/** Each card rating next to the number it came from and what it adds to the overall. */
+function RatingBreakdown({ p, locale, t }: { p: Summary; locale: Locale; t: Tr }) {
+  const r = p.ratings;
+  const one = (v: number) => v.toFixed(1);
+  const basisText = (k: RatingKey) => {
+    const b = r.basis[k];
+    if (b.value === null) return k === "rnk" && p.gws ? t("rt.noRank") : k === "ben" && p.gws ? t("rt.noBench") : t("rt.notPlayed");
+    return t(`rt.basis.${k}` as TKey, { v: k === "rnk" ? fmtNum(locale, b.value) : one(b.value) });
+  };
+  const league = (k: RatingKey) => {
+    const b = r.basis[k];
+    if (k === "rnk" && b.value !== null) {
+      const top = topShare(b.value, p.profile?.overallCount);
+      return top ? t("fp.top", { pct: top }) : "";
+    }
+    return b.beat === null ? "" : t("rt.beat", { pct: Math.round(b.beat * 100) });
+  };
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-display text-2xl font-bold uppercase tracking-wide">{t("rt.breakdown")}</h2>
+        <Link href="/players/ratings" className="text-sm text-neon hover:underline">ⓘ {t("rt.link")}</Link>
+      </div>
+      <div className="card overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-xs uppercase tracking-wider text-muted">
+              <th className="px-3 py-2 text-start">{t("rt.colRating")}</th>
+              <th className="px-3 py-2 text-start">{t("rt.colBasis")}</th>
+              <th className="hidden px-3 py-2 text-start sm:table-cell">{t("rt.colLeague")}</th>
+              <th className="hidden px-3 py-2 text-end sm:table-cell">{t("rt.colWeight")}</th>
+              <th className="px-3 py-2 text-end">{t("rt.colAdds")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {RATING_KEYS.map((k) => (
+              <tr key={k} className="border-t border-line/15 align-top">
+                <td className="px-3 py-2">
+                  <div className="flex items-baseline gap-2">
+                    <span className="w-8 font-display text-xl font-extrabold tabular-nums">{r[k]}</span>
+                    <span className="font-display font-bold text-neon">{t(`card.${k}` as TKey)}</span>
+                    {locale === "en" && <span className="hidden text-muted md:inline">{t(`rt.${k}.name` as TKey)}</span>}
+                  </div>
+                  <div className="mt-1 h-1 w-16 overflow-hidden sm:w-28 rounded-full bg-white/10">
+                    <div className="h-full bg-neon" style={{ width: `${((r[k] - 40) / 59) * 100}%` }} />
+                  </div>
+                </td>
+                <td className="px-2 py-2 sm:px-3"><bdi>{basisText(k)}</bdi><div className="text-xs text-muted sm:hidden">{league(k)}</div></td>
+                <td className="hidden px-3 py-2 text-muted sm:table-cell">{league(k)}</td>
+                <td className="hidden px-3 py-2 text-end tabular-nums text-muted sm:table-cell">{Math.round(RATING_WEIGHTS[k] * 100)}%</td>
+                <td className="px-3 py-2 text-end font-display text-base font-bold tabular-nums">
+                  {(RATING_WEIGHTS[k] * r[k]).toFixed(1)}
+                  <div className="font-sans text-[11px] font-normal text-muted sm:hidden">{t("rt.colWeight")} {Math.round(RATING_WEIGHTS[k] * 100)}%</div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr className="border-t border-line/40">
+              <td colSpan={2} className="px-3 py-2 font-display text-base font-bold">{t("rt.total")}</td>
+              <td className="hidden sm:table-cell" />
+              <td className="hidden sm:table-cell" />
+              <td className="px-3 py-2 text-end font-display text-2xl font-extrabold tabular-nums text-neon">{r.overall}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </section>
+  );
 }
 
 /** Global, country and club rank next to the card. */

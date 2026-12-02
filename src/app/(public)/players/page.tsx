@@ -64,6 +64,7 @@ export default async function PlayersPage({ searchParams }: PageProps<"/players"
             {t(`pl.sort.${s}` as TKey)}
           </Link>
         ))}
+        <Link href="/players/ratings" className="ms-auto text-neon hover:underline">ⓘ {t("rt.link")}</Link>
       </div>
 
       {list.length === 0 ? <Empty>{t("pl.none")}</Empty> : (
@@ -90,7 +91,9 @@ export default async function PlayersPage({ searchParams }: PageProps<"/players"
           ))}
         </nav>
       )}
-      <p className="text-[11px] text-muted">{t("pl.ratingNote")} {t("pl.netNote")}</p>
+      <p className="text-sm text-muted">
+        <Link href="/players/ratings" className="font-semibold text-neon hover:underline">{t("rt.link")}</Link> {t("pl.netNote")}
+      </p>
     </div>
   );
 }
