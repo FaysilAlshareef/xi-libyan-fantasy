@@ -29,6 +29,11 @@ export function memo<T>(key: string, load: () => PromiseLike<T>): Promise<T> {
   return entry.value as Promise<T>;
 }
 
+/** Drop only the entries whose key starts with `prefix`, for a write that touches nothing else. */
+export function forget(prefix: string): void {
+  for (const key of store.keys()) if (key.startsWith(prefix)) store.delete(key);
+}
+
 /** Call after any write to league data so the next page view reloads it. */
 export function dataChanged(): void {
   store.clear();

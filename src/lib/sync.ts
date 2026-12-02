@@ -4,7 +4,7 @@ import {
   STRIPPABLE_CHIPS, buildLiveContext, getBootstrap, getEntry, getHistory, getPicks, mapLimit, scorePicks,
   type FplPick, type LiveContext,
 } from "./fpl";
-import { dataChanged, memo } from "./cache";
+import { forget, memo } from "./cache";
 import { recomputeAll } from "./engine";
 import { currentSeason } from "./season";
 
@@ -238,7 +238,8 @@ export async function syncProfiles(onlyEntries?: number[]): Promise<string> {
       await log("profiles", false, `entry ${id}: ${(e as Error).message}`);
     }
   });
-  if (ok) dataChanged();
+  // Profiles change nothing else, so a card's one-off fetch must not reload the whole league.
+  if (ok) forget("profiles:");
   const msg = `profiles: ${ok} updated, ${failed} failed`;
   if (!onlyEntries) await log("profiles", failed === 0, msg);
   return msg;

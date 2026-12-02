@@ -53,7 +53,7 @@ export async function PlayerCard({ p, size = "sm", link = true }: { p: PlayerSum
 
         <dl className="relative mx-auto grid w-[84%] grid-cols-2 gap-x-[1.1em] gap-y-[0.15em] font-display">
           {RATING_KEYS.map((k) => (
-            <div key={k} className="flex items-baseline justify-between gap-[0.4em]" title={t(`card.help.${k}` as TKey)}>
+            <div key={k} className="flex items-baseline justify-between gap-[0.4em]" title={size === "lg" ? t(`card.help.${k}` as TKey) : undefined}>
               <dd className="text-[1.3em] font-extrabold tabular-nums">{r[k]}</dd>
               <dt className="truncate text-[0.85em] font-bold tracking-wider text-muted">{t(`card.${k}` as TKey)}</dt>
             </div>

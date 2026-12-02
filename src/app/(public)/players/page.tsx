@@ -6,6 +6,8 @@ import { getI18n } from "@/lib/i18n-server";
 import { PLAYER_SORTS, playerSummaries, sortPlayers, type PlayerSort } from "@/lib/players";
 import { getPublicWorld } from "@/lib/view";
 
+const PAGE_SIZE = 24;
+
 export async function generateMetadata() {
   return { title: (await getI18n()).t("pl.title") };
 }
@@ -30,7 +32,12 @@ export default async function PlayersPage({ searchParams }: PageProps<"/players"
     return words.every((x) => hay.includes(x));
   });
   const teams = [...new Map(all.filter((p) => p.team).map((p) => [p.team!.id, p.team!])).values()].sort((a, b) => a.short.localeCompare(b.short));
-  const href = (s: PlayerSort) => `/players?${new URLSearchParams({ ...(q ? { q } : {}), ...(team ? { team: String(team) } : {}), sort: s })}`;
+  const href = (s: PlayerSort, page = 1) =>
+    `/players?${new URLSearchParams({ ...(q ? { q } : {}), ...(team ? { team: String(team) } : {}), sort: s, ...(page > 1 ? { page: String(page) } : {}) })}`;
+  // A page of cards at a time: all of them at once is a 1.6 MB page.
+  const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+  const page = Math.min(pages, Math.max(1, Number(sp.page) || 1));
+  const shown = list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   const value = (p: (typeof list)[number]) =>
     sort === "rating" ? p.ratings.overall : sort === "avg" ? p.avg.toFixed(1) : sort === "form" ? p.form.toFixed(1)
       : sort === "rank" ? (p.profile?.overallRank ? fmtNum(locale, p.profile.overallRank) : "–") : sort === "hits" ? p.hits : p.total;
@@ -61,7 +68,7 @@ export default async function PlayersPage({ searchParams }: PageProps<"/players"
 
       {list.length === 0 ? <Empty>{t("pl.none")}</Empty> : (
         <ol className="grid grid-cols-2 justify-items-center gap-x-3 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-          {list.map((p, i) => (
+          {shown.map((p, j) => { const i = (page - 1) * PAGE_SIZE + j; return (
             <li key={p.fplEntryId} className={`flex flex-col items-center gap-1.5 ${p.member.toGw !== null ? "opacity-60" : ""}`}>
               <PlayerCard p={p} />
               <div className="flex items-baseline gap-2 text-sm">
@@ -70,8 +77,18 @@ export default async function PlayersPage({ searchParams }: PageProps<"/players"
                 <span className="text-[10px] uppercase tracking-widest text-muted">{t(`pl.sort.${sort}` as TKey)}</span>
               </div>
             </li>
-          ))}
+          ); })}
         </ol>
+      )}
+      {pages > 1 && (
+        <nav className="flex flex-wrap items-center justify-center gap-2" aria-label={t("pl.pages")}>
+          {Array.from({ length: pages }, (_, k) => k + 1).map((n) => (
+            <Link key={n} href={href(sort, n)} aria-current={n === page ? "page" : undefined}
+              className={`min-w-9 rounded-md border px-3 py-1 text-center font-display font-bold ${n === page ? "border-neon text-neon" : "border-line/40 text-muted hover:text-text"}`}>
+              {n}
+            </Link>
+          ))}
+        </nav>
       )}
       <p className="text-[11px] text-muted">{t("pl.ratingNote")} {t("pl.netNote")}</p>
     </div>
