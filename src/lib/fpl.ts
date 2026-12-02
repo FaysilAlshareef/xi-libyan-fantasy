@@ -62,7 +62,7 @@ export type FplEvent = {
   data_checked: boolean;
 };
 export type FplElement = { id: number; team: number; element_type: number; web_name: string };
-export type Bootstrap = { events: FplEvent[]; elements: FplElement[]; teams: { id: number; short_name: string }[] };
+export type Bootstrap = { events: FplEvent[]; elements: FplElement[]; teams: { id: number; short_name: string; name: string; code: number }[] };
 
 export type FplPick = {
   element: number;
@@ -78,10 +78,23 @@ export type FplPicks = {
   entry_history: { event: number; points: number; event_transfers_cost: number };
 };
 export type FplHistory = {
-  current: { event: number; points: number; event_transfers_cost: number }[];
+  current: {
+    event: number; points: number; event_transfers_cost: number;
+    total_points?: number; rank?: number | null; overall_rank?: number | null; value?: number; bank?: number;
+    event_transfers?: number; points_on_bench?: number;
+  }[];
+  past?: { season_name: string; total_points: number; rank: number }[];
   chips: { name: string; event: number }[];
 };
-export type FplEntry = { id: number; name: string; player_first_name: string; player_last_name: string };
+export type FplLeagueEntry = { id: number; name: string; league_type: string; entry_rank: number | null; rank_count?: number | null; entry_percentile_rank?: number | null };
+export type FplEntry = {
+  id: number; name: string; player_first_name: string; player_last_name: string;
+  joined_time?: string; started_event?: number; favourite_team?: number | null; years_active?: number;
+  player_region_name?: string; player_region_iso_code_short?: string;
+  summary_overall_points?: number; summary_overall_rank?: number | null; summary_event_rank?: number | null;
+  last_deadline_value?: number; last_deadline_bank?: number; last_deadline_total_transfers?: number;
+  leagues?: { classic?: FplLeagueEntry[] };
+};
 export type FplLive = { elements: { id: number; stats: { minutes: number; total_points: number } }[] };
 export type FplFixture = {
   id: number;
@@ -105,7 +118,7 @@ export async function getBootstrap(maxAgeMs = 10 * 60_000): Promise<Bootstrap> {
       id, name, deadline_time, is_current, is_next, finished, data_checked,
     })),
     elements: raw.elements.map(({ id, team, element_type, web_name }) => ({ id, team, element_type, web_name })),
-    teams: raw.teams.map(({ id, short_name }) => ({ id, short_name })),
+    teams: raw.teams.map(({ id, short_name, name, code }) => ({ id, short_name, name, code })),
   };
   bootstrapCache = { at: Date.now(), data };
   return data;

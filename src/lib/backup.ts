@@ -12,7 +12,7 @@ import { parseTable, toCsv } from "./csv";
 export const BACKUP_TABLES = [
   "seasons", "teams", "members", "competitions", "stages", "stage_groups", "group_teams",
   "rounds", "ties", "fixtures", "penalties", "entry_gameweeks", "gameweek_state", "audit_log",
-  "transfer_windows", "transfers", "fixture_lineups",
+  "transfer_windows", "transfers", "fixture_lineups", "fpl_profiles",
 ] as const;
 
 const NULL = "\\N";

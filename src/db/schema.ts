@@ -340,6 +340,42 @@ export const fixtureLineups = sqliteTable(
   (t) => [primaryKey({ columns: [t.fixtureId, t.teamId, t.fplEntryId] }), index("lineups_entry_idx").on(t.fplEntryId)],
 );
 
+/** The manager's own FPL numbers (global rank, value, past seasons), refreshed by the daily sync. */
+export const fplProfiles = sqliteTable(
+  "fpl_profiles",
+  {
+    seasonId: integer("season_id").notNull().references(() => seasons.id, { onDelete: "cascade" }),
+    fplEntryId: integer("fpl_entry_id").notNull(),
+    regionName: text("region_name"),
+    /** Two-letter country code, e.g. LY. */
+    regionIso: text("region_iso"),
+    favouriteClub: text("favourite_club"),
+    /** Premier League club code, for its badge. */
+    favouriteCode: integer("favourite_code"),
+    yearsActive: integer("years_active"),
+    startedEvent: integer("started_event"),
+    overallPoints: integer("overall_points"),
+    overallRank: integer("overall_rank"),
+    overallCount: integer("overall_count"),
+    countryRank: integer("country_rank"),
+    countryCount: integer("country_count"),
+    clubRank: integer("club_rank"),
+    clubCount: integer("club_count"),
+    eventRank: integer("event_rank"),
+    /** Team value and bank in tenths of a million, as FPL gives them. */
+    value: integer("value"),
+    bank: integer("bank"),
+    totalTransfers: integer("total_transfers"),
+    benchPoints: integer("bench_points"),
+    /** [{ gw, rank, overallRank, value, bench, transfers }] */
+    historyJson: text("history_json").notNull().default("[]"),
+    /** [{ season, points, rank }] */
+    pastJson: text("past_json").notNull().default("[]"),
+    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.seasonId, t.fplEntryId] })],
+);
+
 export const syncLog = sqliteTable("sync_log", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   at: createdAt(),
@@ -363,3 +399,4 @@ export type AuditEntry = typeof auditLog.$inferSelect;
 export type TransferWindow = typeof transferWindows.$inferSelect;
 export type Transfer = typeof transfers.$inferSelect;
 export type FixtureLineup = typeof fixtureLineups.$inferSelect;
+export type FplProfile = typeof fplProfiles.$inferSelect;

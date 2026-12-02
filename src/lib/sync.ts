@@ -1,10 +1,10 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import {
-  STRIPPABLE_CHIPS, buildLiveContext, getBootstrap, getHistory, getPicks, mapLimit, scorePicks,
+  STRIPPABLE_CHIPS, buildLiveContext, getBootstrap, getEntry, getHistory, getPicks, mapLimit, scorePicks,
   type FplPick, type LiveContext,
 } from "./fpl";
-import { memo } from "./cache";
+import { dataChanged, memo } from "./cache";
 import { recomputeAll } from "./engine";
 import { currentSeason } from "./season";
 
@@ -189,9 +189,64 @@ export async function ensureFresh(): Promise<void> {
   }
 }
 
+/**
+ * Each manager's own FPL numbers for the player cards: global, country and club rank, team value,
+ * transfers, rank per gameweek and past seasons. Two requests per manager.
+ */
+export async function syncProfiles(onlyEntries?: number[]): Promise<string> {
+  const ids = onlyEntries ?? (await allEntryIds());
+  const seasonId = await sid();
+  const boot = await getBootstrap();
+  const clubs = new Map(boot.teams.map((t) => [t.id, t]));
+  let ok = 0, failed = 0;
+  await mapLimit(ids, 6, async (id) => {
+    try {
+      const [e, h] = await Promise.all([getEntry(id), getHistory(id)]);
+      const classic = e.leagues?.classic ?? [];
+      const sys = classic.filter((l) => l.league_type === "s");
+      const club = e.favourite_team ? clubs.get(e.favourite_team) : undefined;
+      // System leagues: "Overall", the country (named like the region) and the favourite club.
+      const overall = sys.find((l) => l.name === "Overall");
+      const country = sys.find((l) => l.name === e.player_region_name);
+      const clubLeague = club ? sys.find((l) => l.name === club.name) : undefined;
+      const last = h.current.at(-1);
+      const row = {
+        seasonId, fplEntryId: id,
+        regionName: e.player_region_name ?? null, regionIso: e.player_region_iso_code_short ?? null,
+        favouriteClub: club?.name ?? null, favouriteCode: club?.code ?? null,
+        yearsActive: e.years_active ?? null, startedEvent: e.started_event ?? null,
+        overallPoints: e.summary_overall_points ?? null, overallRank: e.summary_overall_rank ?? overall?.entry_rank ?? null,
+        overallCount: overall?.rank_count ?? null,
+        countryRank: country?.entry_rank ?? null, countryCount: country?.rank_count ?? null,
+        clubRank: clubLeague?.entry_rank ?? null, clubCount: clubLeague?.rank_count ?? null,
+        eventRank: e.summary_event_rank ?? null,
+        value: e.last_deadline_value ?? last?.value ?? null, bank: e.last_deadline_bank ?? last?.bank ?? null,
+        totalTransfers: e.last_deadline_total_transfers ?? null,
+        benchPoints: h.current.reduce((s, x) => s + (x.points_on_bench ?? 0), 0),
+        historyJson: JSON.stringify(h.current.map((x) => ({
+          gw: x.event, rank: x.rank ?? null, overallRank: x.overall_rank ?? null, value: x.value ?? null,
+          bench: x.points_on_bench ?? 0, transfers: x.event_transfers ?? 0,
+        }))),
+        pastJson: JSON.stringify((h.past ?? []).map((p) => ({ season: p.season_name, points: p.total_points, rank: p.rank }))),
+        updatedAt: new Date(),
+      };
+      await db.insert(schema.fplProfiles).values(row)
+        .onConflictDoUpdate({ target: [schema.fplProfiles.seasonId, schema.fplProfiles.fplEntryId], set: { ...row, seasonId: undefined, fplEntryId: undefined } });
+      ok++;
+    } catch (e) {
+      failed++;
+      await log("profiles", false, `entry ${id}: ${(e as Error).message}`);
+    }
+  });
+  if (ok) dataChanged();
+  const msg = `profiles: ${ok} updated, ${failed} failed`;
+  if (!onlyEntries) await log("profiles", failed === 0, msg);
+  return msg;
+}
+
 /** Nightly job: re-pull every finished gameweek (catches FPL corrections) + refresh live. */
 export async function dailySync(): Promise<string> {
-  const parts = [await syncFinal()];
+  const parts = [await syncFinal(), await syncProfiles()];
   const boot = await getBootstrap(0);
   const cur = boot.events.find((e) => e.is_current);
   if (cur && !(cur.finished && cur.data_checked) && new Date(cur.deadline_time).getTime() < Date.now()) {

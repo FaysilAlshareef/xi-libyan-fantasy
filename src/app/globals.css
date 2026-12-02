@@ -190,3 +190,37 @@ html:lang(ar) .chrome { line-height: 1.35; padding-block: 0.05em; }
 @keyframes nav-progress { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 [dir="rtl"] .nav-progress { animation-name: nav-progress-rtl; }
 @keyframes nav-progress-rtl { from { transform: translateX(100%); } to { transform: translateX(-300%); } }
+
+/* Player card: a shield in the league's navy/chrome style. Sized in em, so font-size scales it. */
+.xi-card-wrap { filter: drop-shadow(0 0 0.9em var(--card-glow, rgba(41, 182, 255, 0.35))); transition: transform 0.2s, filter 0.2s; }
+a.xi-card-wrap:hover { transform: translateY(-0.25em); filter: drop-shadow(0 0 1.4em var(--card-glow, rgba(41, 182, 255, 0.55))); }
+.xi-card {
+  --edge: #29b6ff; --edge-2: #0b4f9c; --sheen: rgba(41, 182, 255, 0.22);
+  position: relative; width: 18em; aspect-ratio: 18 / 26; padding: 0.25em;
+  background: linear-gradient(155deg, var(--edge) 0%, #ffffff 22%, var(--edge) 38%, var(--edge-2) 70%, var(--edge) 100%);
+  clip-path: polygon(16% 0, 84% 0, 100% 6%, 100% 86%, 50% 100%, 0 86%, 0 6%);
+}
+.xi-card-in {
+  position: relative; height: 100%; overflow: hidden; display: flex; flex-direction: column;
+  clip-path: polygon(16% 0, 84% 0, 100% 6%, 100% 86%, 50% 100%, 0 86%, 0 6%);
+  background:
+    linear-gradient(115deg, transparent 30%, var(--sheen) 45%, transparent 60%),
+    radial-gradient(circle at 68% 24%, var(--sheen), transparent 52%),
+    linear-gradient(180deg, #0d2550 0%, #061330 55%, #030915 100%);
+}
+.xi-card-in::before {
+  content: ""; position: absolute; inset: 0; opacity: 0.35; pointer-events: none;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.35) 0.06em, transparent 0.07em);
+  background-size: 0.75em 0.75em;
+  mask-image: linear-gradient(180deg, #000 0%, transparent 45%);
+}
+.xi-card[data-tier="icon"] { --edge: #e8b64c; --edge-2: #29b6ff; --sheen: rgba(232, 182, 76, 0.3); --card-glow: rgba(232, 182, 76, 0.45); }
+.xi-card[data-tier="gold"] { --edge: #e8b64c; --edge-2: #8a5f17; --sheen: rgba(232, 182, 76, 0.22); }
+.xi-card[data-tier="silver"] { --edge: #d3dbe6; --edge-2: #5d6b7e; --sheen: rgba(211, 219, 230, 0.18); }
+.xi-card[data-tier="bronze"] { --edge: #d08a4f; --edge-2: #6b3b17; --sheen: rgba(208, 138, 79, 0.18); }
+.xi-card-wrap:has([data-tier="gold"]) { --card-glow: rgba(232, 182, 76, 0.32); }
+.xi-card-wrap:has([data-tier="silver"]) { --card-glow: rgba(211, 219, 230, 0.22); }
+.xi-card-wrap:has([data-tier="bronze"]) { --card-glow: rgba(208, 138, 79, 0.25); }
+.xi-card-wrap:has([data-tier="icon"]) { --card-glow: rgba(232, 182, 76, 0.5); }
+.xi-card .edge-text { color: var(--edge); }
+.xi-card .edge-line { background: linear-gradient(90deg, transparent, var(--edge), transparent); }

@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { Crest, Empty, Heading } from "@/components/ui";
-import { nm, type TKey } from "@/lib/i18n";
+import { PlayerCard } from "@/components/player-card";
+import { Empty, Heading } from "@/components/ui";
+import { fmtNum, nm, type TKey } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n-server";
 import { PLAYER_SORTS, playerSummaries, sortPlayers, type PlayerSort } from "@/lib/players";
 import { getPublicWorld } from "@/lib/view";
@@ -19,7 +20,7 @@ export default async function PlayersPage({ searchParams }: PageProps<"/players"
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q.trim() : "";
   const team = typeof sp.team === "string" ? Number(sp.team) : 0;
-  const sort: PlayerSort = PLAYER_SORTS.includes(sp.sort as PlayerSort) ? (sp.sort as PlayerSort) : "total";
+  const sort: PlayerSort = PLAYER_SORTS.includes(sp.sort as PlayerSort) ? (sp.sort as PlayerSort) : "rating";
   const w = await getPublicWorld();
   const all = await playerSummaries(w);
   const words = fold(q).split(/\s+/).filter(Boolean);
@@ -31,7 +32,8 @@ export default async function PlayersPage({ searchParams }: PageProps<"/players"
   const teams = [...new Map(all.filter((p) => p.team).map((p) => [p.team!.id, p.team!])).values()].sort((a, b) => a.short.localeCompare(b.short));
   const href = (s: PlayerSort) => `/players?${new URLSearchParams({ ...(q ? { q } : {}), ...(team ? { team: String(team) } : {}), sort: s })}`;
   const value = (p: (typeof list)[number]) =>
-    sort === "avg" ? p.avg.toFixed(1) : sort === "form" ? p.form.toFixed(1) : sort === "best" ? (p.best?.net ?? "–") : sort === "hits" ? p.hits : p.total;
+    sort === "rating" ? p.ratings.overall : sort === "avg" ? p.avg.toFixed(1) : sort === "form" ? p.form.toFixed(1)
+      : sort === "rank" ? (p.profile?.overallRank ? fmtNum(locale, p.profile.overallRank) : "–") : sort === "hits" ? p.hits : p.total;
 
   return (
     <div className="flex flex-col gap-6">
@@ -58,27 +60,20 @@ export default async function PlayersPage({ searchParams }: PageProps<"/players"
       </div>
 
       {list.length === 0 ? <Empty>{t("pl.none")}</Empty> : (
-        <ol className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <ol className="grid grid-cols-2 justify-items-center gap-x-3 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
           {list.map((p, i) => (
-            <li key={p.fplEntryId}>
-              <Link href={`/players/${p.fplEntryId}`} className={`card relative flex items-center gap-3 overflow-hidden p-3 transition hover:border-neon/60 ${p.member.toGw !== null ? "opacity-60" : ""}`}>
-                <span className="w-7 shrink-0 text-center font-display text-lg font-bold tabular-nums text-muted">{i + 1}</span>
-                <Crest team={p.team} size={40} />
-                <div className="min-w-0 flex-1">
-                  <div dir="auto" className="truncate font-semibold">{p.playerName || `#${p.fplEntryId}`}</div>
-                  <bdi className="block truncate text-xs text-muted">{p.entryName}</bdi>
-                  <div className="text-[11px] text-muted/80">{p.team?.short ?? "—"}{p.member.toGw !== null ? ` · ${t("pl.left")}` : ""}</div>
-                </div>
-                <div className="text-end">
-                  <div className="font-display text-3xl font-bold leading-none tabular-nums">{value(p)}</div>
-                  <div className="text-[10px] uppercase tracking-widest text-muted">{t(`pl.sort.${sort}` as TKey)}</div>
-                </div>
-              </Link>
+            <li key={p.fplEntryId} className={`flex flex-col items-center gap-1.5 ${p.member.toGw !== null ? "opacity-60" : ""}`}>
+              <PlayerCard p={p} />
+              <div className="flex items-baseline gap-2 text-sm">
+                <span className="font-display font-bold text-muted">#{i + 1}</span>
+                <span className="font-display text-lg font-bold tabular-nums">{value(p)}</span>
+                <span className="text-[10px] uppercase tracking-widest text-muted">{t(`pl.sort.${sort}` as TKey)}</span>
+              </div>
             </li>
           ))}
         </ol>
       )}
-      <p className="text-[11px] text-muted">{t("pl.netNote")}</p>
+      <p className="text-[11px] text-muted">{t("pl.ratingNote")} {t("pl.netNote")}</p>
     </div>
   );
 }

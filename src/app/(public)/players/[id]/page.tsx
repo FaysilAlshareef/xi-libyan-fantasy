@@ -1,18 +1,28 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { PlayerCard, flagOf, plBadge } from "@/components/player-card";
 import { PointsChart } from "@/components/points-chart";
+import { RankChart } from "@/components/rank-chart";
 import { TransferList } from "@/components/transfers";
 import { Crest, Empty, LiveBadge } from "@/components/ui";
-import { lbl, nm, type TKey } from "@/lib/i18n";
+import { memo } from "@/lib/cache";
+import { fmtDate, fmtNum, lbl, nm, type Locale, type TKey } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n-server";
 import { playerAppearances, playerCareer, playerSummaries } from "@/lib/players";
+import { syncProfiles } from "@/lib/sync";
 import { getPublicWorld } from "@/lib/view";
+import type { World } from "@/lib/world";
 
 async function load(idParam: string) {
   const id = Number(idParam);
   if (!Number.isInteger(id) || id <= 0) return null;
   const w = await getPublicWorld();
-  const p = (await playerSummaries(w)).find((x) => x.fplEntryId === id);
+  let p = (await playerSummaries(w)).find((x) => x.fplEntryId === id);
+  // No FPL profile yet (the daily sync adds them): fetch his once now, at most every 10 minutes.
+  if (p && !p.profile && w.season.isCurrent) {
+    await memo(`profile-try:${id}`, () => syncProfiles([id]).catch(() => ""));
+    p = (await playerSummaries(await getPublicWorld())).find((x) => x.fplEntryId === id) ?? p;
+  }
   return p ? { w, p } : null;
 }
 
@@ -50,18 +60,21 @@ export default async function PlayerPage({ params }: PageProps<"/players/[id]">)
 
   return (
     <div className="flex flex-col gap-8">
-      <section className="panel relative flex flex-col items-center gap-5 overflow-hidden p-6 sm:flex-row sm:p-8">
-        <Crest team={p.team} size={104} />
-        <div className="min-w-0 text-center sm:text-start">
-          <div className="text-xs uppercase tracking-widest text-neon">{t("pl.cardTag")}</div>
-          <h1 dir="auto" className="chrome truncate text-4xl leading-tight sm:text-5xl">{p.playerName || `#${p.fplEntryId}`}</h1>
-          <bdi className="block text-lg text-muted">{p.entryName}</bdi>
-          <div className="mt-2 flex flex-wrap items-center justify-center gap-2 text-sm sm:justify-start">
+      <section className="grid items-center gap-8 md:grid-cols-[auto_1fr]">
+        <div className="flex justify-center"><PlayerCard p={p} size="lg" link={false} /></div>
+        <div className="flex min-w-0 flex-col gap-4 text-center md:text-start">
+          <div>
+            <div className="text-xs uppercase tracking-widest text-neon">{t("pl.cardTag")}</div>
+            <h1 dir="auto" className="chrome text-4xl leading-tight sm:text-5xl">{p.playerName || `#${p.fplEntryId}`}</h1>
+            <bdi className="block text-lg text-muted">{p.entryName}</bdi>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2 text-sm md:justify-start">
             {p.team && <Link href={`/teams/${p.team.id}`} className="tag text-sm">{p.team.short} · {nm(locale, p.team)}</Link>}
             {p.member.isCaptain && p.member.toGw === null && <span className="rounded bg-gold/20 px-2 py-0.5 text-xs font-bold text-gold">{t("team.captain")}</span>}
             {p.member.toGw !== null && <span className="rounded bg-white/10 px-2 py-0.5 text-xs">{t("pl.left")}</span>}
             <a href={`https://fantasy.premierleague.com/entry/${p.fplEntryId}/history`} target="_blank" rel="noreferrer" dir="ltr" className="text-xs text-muted hover:text-neon">FPL #{p.fplEntryId} ↗</a>
           </div>
+          <FplHighlights p={p} w={w} locale={locale} t={t} />
         </div>
       </section>
 
@@ -73,6 +86,8 @@ export default async function PlayerPage({ params }: PageProps<"/players/[id]">)
           </div>
         ))}
       </section>
+
+      <FplDetails p={p} locale={locale} t={t} />
 
       {chipsUsed.length > 0 && (
         <section className="flex flex-wrap items-center gap-2 text-sm">
@@ -145,5 +160,124 @@ export default async function PlayerPage({ params }: PageProps<"/players/[id]">)
         )}
       </section>
     </div>
+  );
+}
+
+type Summary = NonNullable<Awaited<ReturnType<typeof load>>>["p"];
+type Tr = Awaited<ReturnType<typeof getI18n>>["t"];
+
+/** "Top 0.4%" from a rank out of a count. */
+function topShare(rank: number | null | undefined, count: number | null | undefined) {
+  if (!rank || !count) return null;
+  const pct = (rank / count) * 100;
+  return pct < 1 ? pct.toFixed(2) : pct < 10 ? pct.toFixed(1) : Math.round(pct).toString();
+}
+
+/** Country name in the page's language from its ISO code ("LY" → ليبيا), else FPL's English name. */
+function countryName(locale: Locale, iso: string | null, fallback: string | null) {
+  try {
+    if (iso) return new Intl.DisplayNames([locale], { type: "region" }).of(iso.toUpperCase()) ?? fallback;
+  } catch { /* unknown code */ }
+  return fallback;
+}
+
+/** A Premier League club in the page's language: our team with the same badge has its Arabic name. */
+function clubName(w: World, locale: Locale, code: number | null, fallback: string | null) {
+  if (!code) return fallback;
+  const team = w.teams.find((x) => x.logoUrl?.endsWith(`/t${code}.png`));
+  return team ? nm(locale, team) : fallback;
+}
+
+/** Global, country and club rank next to the card. */
+function FplHighlights({ p, w, locale, t }: { p: Summary; w: World; locale: Locale; t: Tr }) {
+  const f = p.profile;
+  if (!f) return <p className="text-sm text-muted">{t("fp.pending")}</p>;
+  const club = plBadge(f.favouriteCode);
+  const country = countryName(locale, f.regionIso, f.regionName);
+  const clubLabel = clubName(w, locale, f.favouriteCode, f.favouriteClub);
+  const items = [
+    { label: t("fp.globalRank"), icon: <span aria-hidden>🌍</span>, rank: f.overallRank, count: f.overallCount },
+    { label: country ? t("fp.countryRank", { country }) : t("fp.countryRankPlain"), icon: <span aria-hidden>{flagOf(f.regionIso) ?? "🏳️"}</span>, rank: f.countryRank, count: f.countryCount },
+    { label: clubLabel ? t("fp.clubRank", { club: clubLabel }) : t("fp.clubRankPlain"), icon: club ? <Crest team={{ id: 0, short: "", logoUrl: club }} size={20} /> : null, rank: f.clubRank, count: f.clubCount },
+  ].filter((x) => x.rank);
+  return (
+    <div className="grid gap-3 sm:grid-cols-3">
+      {items.map((x) => {
+        const top = topShare(x.rank, x.count);
+        return (
+          <div key={x.label} className="panel flex flex-col gap-1 p-4 text-start">
+            <div className="flex items-center gap-2 text-xs tracking-wide text-muted">{x.icon}<span className="truncate">{x.label}</span></div>
+            <div className="font-display text-3xl font-bold tabular-nums" dir="ltr">{fmtNum(locale, x.rank!)}</div>
+            <div className="text-xs text-muted">
+              {x.count ? t("fp.ofCount", { n: fmtNum(locale, x.count) }) : ""}{top ? <> · <span className="text-neon">{t("fp.top", { pct: top })}</span></> : null}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Everything else FPL knows: value, transfers, bench points, rank over the season, past seasons. */
+function FplDetails({ p, locale, t }: { p: Summary; locale: Locale; t: Tr }) {
+  const f = p.profile;
+  if (!f) return null;
+  const history = JSON.parse(f.historyJson) as { gw: number; rank: number | null; overallRank: number | null; value: number | null; bench: number; transfers: number }[];
+  const past = (JSON.parse(f.pastJson) as { season: string; points: number; rank: number }[]).slice().reverse();
+  const ranked = history.filter((h) => h.overallRank);
+  const bestRank = ranked.reduce<(typeof ranked)[number] | null>((b, h) => (!b || h.overallRank! < b.overallRank! ? h : b), null);
+  const bestGwRank = history.filter((h) => h.rank).reduce<(typeof history)[number] | null>((b, h) => (!b || h.rank! < b.rank! ? h : b), null);
+  const money = (v: number | null) => (v === null ? "–" : `£${(v / 10).toFixed(1)}m`);
+  const tiles: [string, React.ReactNode, string?][] = [
+    [t("fp.fplPoints"), f.overallPoints !== null ? fmtNum(locale, f.overallPoints) : "–"],
+    [t("fp.gwRank"), f.eventRank ? fmtNum(locale, f.eventRank) : "–"],
+    [t("fp.bestRank"), bestRank ? <>{fmtNum(locale, bestRank.overallRank!)} <span className="text-xs text-muted">{t("c.gw", { n: bestRank.gw })}</span></> : "–"],
+    [t("fp.bestGwRank"), bestGwRank ? <>{fmtNum(locale, bestGwRank.rank!)} <span className="text-xs text-muted">{t("c.gw", { n: bestGwRank.gw })}</span></> : "–"],
+    [t("fp.value"), <bdi key="v" dir="ltr">{money(f.value)}</bdi>],
+    [t("fp.bank"), <bdi key="b" dir="ltr">{money(f.bank)}</bdi>],
+    [t("fp.transfers"), f.totalTransfers ?? "–"],
+    [t("fp.bench"), f.benchPoints ?? "–", t("fp.benchHelp")],
+    [t("fp.years"), f.yearsActive ?? "–", t("fp.yearsHelp")],
+    [t("fp.started"), f.startedEvent ? t("c.gw", { n: f.startedEvent }) : "–"],
+  ];
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-display text-2xl font-bold uppercase tracking-wide">{t("fp.title")}</h2>
+        <span className="text-xs text-muted">{t("fp.updated", { at: fmtDate(locale, f.updatedAt, { dateStyle: "medium", timeStyle: "short" }) })}</span>
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        {tiles.map(([k, v, help]) => (
+          <div key={k} className="card p-3" title={help}>
+            <div className="label">{k}</div>
+            <div className="font-display text-2xl font-bold tabular-nums">{v}</div>
+          </div>
+        ))}
+      </div>
+      {ranked.length > 1 && <RankChart data={ranked.map((h) => ({ gw: h.gw, rank: h.overallRank! }))} title={t("fp.rankChart")} locale={locale} />}
+      {past.length > 0 && (
+        <div className="card overflow-x-auto">
+          <div className="px-3 pt-3 text-sm font-semibold">{t("fp.past")}</div>
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-xs uppercase tracking-wider text-muted">
+                <th className="px-3 py-2 text-start">{t("fp.season")}</th>
+                <th className="px-3 py-2 text-end">{t("fp.points")}</th>
+                <th className="px-3 py-2 text-end">{t("fp.globalRank")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {past.map((x) => (
+                <tr key={x.season} className="border-t border-line/15">
+                  <td className="px-3 py-2 font-display text-base font-bold">{x.season}</td>
+                  <td className="px-3 py-2 text-end tabular-nums">{fmtNum(locale, x.points)}</td>
+                  <td className="px-3 py-2 text-end tabular-nums">{fmtNum(locale, x.rank)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }
