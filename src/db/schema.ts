@@ -266,6 +266,80 @@ export const gameweekState = sqliteTable(
   (t) => [primaryKey({ columns: [t.seasonId, t.gameweek] })],
 );
 
+/* ------------------------------------------------------------------ */
+/* Mercato: transfer windows, the transfer history, frozen line-ups     */
+/* ------------------------------------------------------------------ */
+
+/** A period when admins may move managers between teams. Moves take effect from a gameweek in [fromGw, toGw]. */
+export const transferWindows = sqliteTable(
+  "transfer_windows",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    seasonId: integer("season_id").notNull().references(() => seasons.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    nameAr: text("name_ar"),
+    fromGw: integer("from_gw").notNull(),
+    toGw: integer("to_gw").notNull(),
+    isOpen: integer("is_open", { mode: "boolean" }).notNull().default(false),
+    /** Most managers a team may sign in this window; null = no limit. */
+    maxSignings: integer("max_signings"),
+    /** A team can't go above the squad size (3) with a signing. */
+    fullSquad: integer("full_squad", { mode: "boolean" }).notNull().default(true),
+    /** A manager who already played a cup for one team doesn't count for his new team in that cup. */
+    cupTied: integer("cup_tied", { mode: "boolean" }).notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (t) => [index("windows_season_idx").on(t.seasonId)],
+);
+
+/**
+ * One move: a manager leaves `fromTeamId` (null = joins from outside the league) and joins
+ * `toTeamId` (null = released) from `gameweek` on. Never edited after the gameweek starts.
+ */
+export const transfers = sqliteTable(
+  "transfers",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    seasonId: integer("season_id").notNull().references(() => seasons.id, { onDelete: "cascade" }),
+    windowId: integer("window_id").references(() => transferWindows.id, { onDelete: "set null" }),
+    fplEntryId: integer("fpl_entry_id").notNull(),
+    playerName: text("player_name").notNull().default(""),
+    entryName: text("entry_name").notNull().default(""),
+    fromTeamId: integer("from_team_id").references(() => teams.id, { onDelete: "set null" }),
+    toTeamId: integer("to_team_id").references(() => teams.id, { onDelete: "set null" }),
+    fromMemberId: integer("from_member_id").references(() => members.id, { onDelete: "set null" }),
+    toMemberId: integer("to_member_id").references(() => members.id, { onDelete: "set null" }),
+    /** First gameweek the move counts. */
+    gameweek: integer("gameweek").notNull(),
+    cupTied: integer("cup_tied", { mode: "boolean" }).notNull().default(false),
+    /** Transfers made together (both halves of a swap) share this and are undone together. */
+    batchId: text("batch_id"),
+    /** The manager was his old team's captain; undoing gives the armband back. */
+    wasCaptain: integer("was_captain", { mode: "boolean" }).notNull().default(false),
+    note: text("note"),
+    adminName: text("admin_name").notNull().default(""),
+    createdAt: createdAt(),
+  },
+  (t) => [index("transfers_season_idx").on(t.seasonId), index("transfers_entry_idx").on(t.fplEntryId)],
+);
+
+/**
+ * Who counted for each side of a finished match, saved the moment it turned final. Scores and
+ * match pages read this from then on, so later squad changes never rewrite an old result.
+ */
+export const fixtureLineups = sqliteTable(
+  "fixture_lineups",
+  {
+    fixtureId: integer("fixture_id").notNull().references(() => fixtures.id, { onDelete: "cascade" }),
+    teamId: integer("team_id").notNull().references(() => teams.id, { onDelete: "cascade" }),
+    fplEntryId: integer("fpl_entry_id").notNull(),
+    memberId: integer("member_id").references(() => members.id, { onDelete: "set null" }),
+    playerName: text("player_name").notNull().default(""),
+    entryName: text("entry_name").notNull().default(""),
+  },
+  (t) => [primaryKey({ columns: [t.fixtureId, t.teamId, t.fplEntryId] }), index("lineups_entry_idx").on(t.fplEntryId)],
+);
+
 export const syncLog = sqliteTable("sync_log", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   at: createdAt(),
@@ -286,3 +360,6 @@ export type Fixture = typeof fixtures.$inferSelect;
 export type Penalty = typeof penalties.$inferSelect;
 export type Admin = typeof admins.$inferSelect;
 export type AuditEntry = typeof auditLog.$inferSelect;
+export type TransferWindow = typeof transferWindows.$inferSelect;
+export type Transfer = typeof transfers.$inferSelect;
+export type FixtureLineup = typeof fixtureLineups.$inferSelect;

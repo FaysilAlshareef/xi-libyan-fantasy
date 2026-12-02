@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Crest, Empty, LiveBadge } from "@/components/ui";
 import { PointsChart } from "@/components/points-chart";
+import { TransferList } from "@/components/transfers";
 import { getPublicWorld, seasonEntryRows, sortMembers } from "@/lib/view";
 import { memberActive } from "@/lib/engine";
 import { lbl, nm, type TKey } from "@/lib/i18n";
@@ -34,6 +35,7 @@ export default async function TeamPage({ params }: PageProps<"/teams/[id]">) {
     return { gw, value, live };
   });
   const latestGw = gws[0];
+  const moves = w.transfers.filter((x) => x.fromTeamId === id || x.toTeamId === id);
 
   const fixtures = w.fixtures
     .filter((f) => f.homeTeamId === id || f.awayTeamId === id)
@@ -77,7 +79,7 @@ export default async function TeamPage({ params }: PageProps<"/teams/[id]">) {
             }, 0);
             const latest = latestGw ? byKey.get(`${m.fplEntryId}:${latestGw}`) : undefined;
             return (
-              <a key={m.id} href={`https://fantasy.premierleague.com/entry/${m.fplEntryId}/history`} target="_blank" rel="noreferrer"
+              <Link key={m.id} href={`/players/${m.fplEntryId}`}
                 className={`card flex flex-col gap-2 p-4 transition hover:border-neon/60 ${m.toGw ? "opacity-50" : ""}`}>
                 <div className="flex items-center gap-2">
                   <span className="truncate font-semibold">{m.playerName || t("team.managerFallback", { id: m.fplEntryId })}</span>
@@ -95,13 +97,20 @@ export default async function TeamPage({ params }: PageProps<"/teams/[id]">) {
                   </div>
                 </div>
                 <div className="text-[11px] text-muted/70">
-                  FPL #{m.fplEntryId} · {t("team.from", { n: m.fromGw })}{m.toGw ? ` · ${t("team.leftBefore", { n: m.toGw })}` : ""} ↗
+                  FPL #{m.fplEntryId} · {t("team.from", { n: m.fromGw })}{m.toGw ? ` · ${t("team.leftBefore", { n: m.toGw })}` : ""}
                 </div>
-              </a>
+              </Link>
             );
           })}
         </div>
       </section>
+
+      {moves.length > 0 && (
+        <section className="flex flex-col gap-3">
+          <h2 className="font-display text-2xl font-bold uppercase tracking-wide">{t("mk.teamMoves")}</h2>
+          <TransferList w={w} transfers={moves} teamId={id} />
+        </section>
+      )}
 
       <section className="flex flex-col gap-3">
         <h2 className="font-display text-2xl font-bold uppercase tracking-wide">{t("team.matches")}</h2>

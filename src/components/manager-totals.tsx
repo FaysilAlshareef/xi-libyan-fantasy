@@ -32,12 +32,12 @@ export async function ManagerTotalsTable({ rows, sort, sortHref }: { rows: Manag
       </div>
       <ol className="flex flex-col gap-1">
         {rows.map((r, i) => (
-          <li key={r.member.id} className={`row-cell grid ${COLS} items-center gap-1 rounded-lg py-1.5`}>
+          <li key={`${r.team.id}:${r.member.fplEntryId}`} className={`row-cell grid ${COLS} items-center gap-1 rounded-lg py-1.5`}>
             <span className={`text-center font-display text-xl font-bold tabular-nums ${places[i] === 1 ? "text-gold" : places[i] <= 3 ? "text-neon" : "text-muted"}`}>{places[i]}</span>
             <div className="flex min-w-0 items-center gap-2 ps-1">
               <Crest team={r.team} size={24} />
               <div className="min-w-0">
-                <div dir="auto" className={`truncate text-sm font-semibold ${nameAlign(r.member.playerName, locale)}`}>{r.member.playerName}</div>
+                <Link href={`/players/${r.member.fplEntryId}`} dir="auto" className={`block truncate text-sm font-semibold hover:text-neon ${nameAlign(r.member.playerName, locale)}`}>{r.member.playerName}</Link>
                 <div className="truncate text-[11px] text-muted"><TeamLink team={r.team} /> · <bdi>{r.member.entryName}</bdi></div>
               </div>
             </div>

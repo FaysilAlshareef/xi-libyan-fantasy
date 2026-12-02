@@ -13,6 +13,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
   const nav = [
     { href: "/admin", label: t("a.nav.overview") },
     { href: "/admin/teams", label: t("a.nav.teams") },
+    { href: "/admin/mercato", label: t("a.nav.mercato") },
     { href: "/admin/import", label: t("a.nav.import") },
     { href: "/admin/competitions", label: t("a.nav.competitions") },
     { href: "/admin/penalties", label: t("a.nav.penalties") },

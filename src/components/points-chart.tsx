@@ -3,7 +3,7 @@
 import { useI18n } from "./i18n-client";
 
 /** Single-series bar chart: team net points per gameweek, with per-bar hover tooltip. Time always runs left→right. */
-export function PointsChart({ data }: { data: { gw: number; value: number; live?: boolean }[] }) {
+export function PointsChart({ data, title }: { data: { gw: number; value: number; live?: boolean }[]; title?: string }) {
   const { t } = useI18n();
   if (data.length === 0) return null;
   const max = Math.max(...data.map((d) => d.value), 1);
@@ -13,7 +13,7 @@ export function PointsChart({ data }: { data: { gw: number; value: number; live?
   return (
     <figure className="card p-4">
       <figcaption className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <span className="text-sm font-semibold">{t("team.chartTitle")}</span>
+        <span className="text-sm font-semibold">{title ?? t("team.chartTitle")}</span>
         <span className="text-xs text-muted">
           {t("team.avg")} <b className="text-text tabular-nums">{Math.round(avg)}</b> · {t("team.best")} <b className="text-text tabular-nums">{best.value}</b> ({t("c.gw", { n: best.gw })})
         </span>

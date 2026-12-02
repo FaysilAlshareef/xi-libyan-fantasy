@@ -6,6 +6,7 @@ import { Submit } from "@/components/admin-client";
 import { getBootstrap } from "@/lib/fpl";
 import { fmtDate } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n-server";
+import { shortTeams, SQUAD_SIZE } from "@/lib/mercato";
 import { recompute, resyncGameweek, syncAll } from "../actions";
 
 export default async function AdminHome() {
@@ -41,6 +42,9 @@ export default async function AdminHome() {
     fplError = (e as Error).message;
   }
   const cur = events.find((e) => e.is_current);
+  const next = events.find((e) => e.is_next);
+  // After a transfer out, a team needs a signing before the next deadline or it plays short.
+  const shortNext = next ? shortTeams(members, teams, next.id) : [];
   const stateOf = (gw: number) => states.find((s) => s.gameweek === gw);
 
   return (
@@ -55,6 +59,15 @@ export default async function AdminHome() {
           </div>
         ))}
       </div>
+
+      {shortNext.length > 0 && next && (
+        <Link href="/admin/mercato" className="card border-amber/50 p-4 hover:border-amber">
+          <div className="font-semibold text-amber">{t("mk.short.title", { n: next.id })}</div>
+          <div className="text-sm text-muted">
+            {shortNext.map((s) => `${teams.find((x) => x.id === s.teamId)?.short} (${s.count}/${SQUAD_SIZE})`).join(" · ")}
+          </div>
+        </Link>
+      )}
 
       {steps.some((x) => !x.done) && (
         <section className="card p-5">

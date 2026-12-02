@@ -69,7 +69,7 @@ export default async function Home() {
               sub={nm(locale, topTeam.team)} />
           )}
           {topManager && (
-            <Highlight label={t("home.managerOfGw", { n: statGw })} href={`/teams/${topManager.team.id}`} team={topManager.team} value={topManager.net}
+            <Highlight label={t("home.managerOfGw", { n: statGw })} href={`/players/${topManager.member.fplEntryId}`} team={topManager.team} value={topManager.net}
               title={<bdi className="font-semibold">{topManager.member.playerName}</bdi>}
               sub={<><bdi>{topManager.member.entryName}</bdi> · {topManager.team.short}</>} />
           )}

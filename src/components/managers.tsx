@@ -25,7 +25,7 @@ export function ManagerLine({ m, rank, highlight, t, locale }: { m: Leader; rank
       {rank !== null && <span className={`w-6 shrink-0 text-center font-display text-lg font-bold tabular-nums ${highlight}`}>{rank}</span>}
       <Crest team={m.team} size={22} />
       <div className="min-w-0 flex-1">
-        <div dir="auto" className={`truncate text-sm font-semibold ${nameAlign(m.member.playerName, locale)}`}>{m.member.playerName}</div>
+        <Link href={`/players/${m.member.fplEntryId}`} dir="auto" className={`block truncate text-sm font-semibold hover:text-neon ${nameAlign(m.member.playerName, locale)}`}>{m.member.playerName}</Link>
         <div className="truncate text-[11px] text-muted"><TeamLink team={m.team} /> · <bdi>{m.member.entryName}</bdi></div>
       </div>
       {m.hit > 0 && <bdi dir="ltr" className="text-[10px] text-danger">−{m.hit}</bdi>}

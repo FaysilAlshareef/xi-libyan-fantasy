@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type {
-  Season, Competition, Stage, StageGroup, Round, Tie, Fixture, Team, Member, Penalty, Zone,
+  Season, Competition, Stage, StageGroup, Round, Tie, Fixture, Team, Member, Penalty, Zone, Transfer, FixtureLineup, TransferWindow,
 } from "@/db/schema";
 import { buildTable, tieOutcome, type MatchLite, type TableRow, type TieOutcome } from "./standings";
 import { lbl, nm, ordinalEn, type Locale, type T } from "./i18n";
@@ -25,6 +25,14 @@ export type World = {
   members: Member[];
   penalties: Penalty[];
   gwState: (typeof schema.gameweekState.$inferSelect)[];
+  transfers: Transfer[];
+  windows: TransferWindow[];
+  /** Frozen line-ups of finished matches, by `${fixtureId}:${teamId}`. */
+  lineups: Map<string, FixtureLineup[]>;
+  /** Teams each manager has played for in a cup, by `${competitionId}:${fplEntryId}`. */
+  cupApps: Map<string, Set<number>>;
+  /** Memberships that started with a cup-tied transfer. */
+  cupTiedMembers: Set<number>;
   // indexes
   teamById: Map<number, Team>;
   roundById: Map<number, Round>;
@@ -39,7 +47,7 @@ export async function loadWorld(seasonId?: number): Promise<World> {
   const seasons = await allSeasons();
   const season = (seasonId && seasons.find((s) => s.id === seasonId)) || (await currentSeason());
   const sid = season.id;
-  const [allComps, allStages, allGroups, allGroupTeams, allRounds, allTies, allFixtures, teams, members, penalties, gwState] =
+  const [allComps, allStages, allGroups, allGroupTeams, allRounds, allTies, allFixtures, teams, members, penalties, gwState, transfers, allLineups, windows] =
     await Promise.all([
       db.select().from(schema.competitions).where(eq(schema.competitions.seasonId, sid)),
       db.select().from(schema.stages),
@@ -52,6 +60,9 @@ export async function loadWorld(seasonId?: number): Promise<World> {
       db.select().from(schema.members).where(eq(schema.members.seasonId, sid)),
       db.select().from(schema.penalties).where(eq(schema.penalties.seasonId, sid)),
       db.select().from(schema.gameweekState).where(eq(schema.gameweekState.seasonId, sid)),
+      db.select().from(schema.transfers).where(eq(schema.transfers.seasonId, sid)),
+      db.select().from(schema.fixtureLineups),
+      db.select().from(schema.transferWindows).where(eq(schema.transferWindows.seasonId, sid)),
     ]);
   const competitions = allComps;
   const compIds = new Set(competitions.map((c) => c.id));
@@ -64,6 +75,15 @@ export async function loadWorld(seasonId?: number): Promise<World> {
   const roundIds = new Set(rounds.map((r) => r.id));
   const ties = allTies.filter((t) => stageIds.has(t.stageId));
   const fixtures = allFixtures.filter((f) => roundIds.has(f.roundId));
+  const fixtureIds = new Set(fixtures.map((f) => f.id));
+  const lineups = new Map<string, FixtureLineup[]>();
+  for (const l of allLineups) {
+    if (!fixtureIds.has(l.fixtureId)) continue;
+    const k = `${l.fixtureId}:${l.teamId}`;
+    if (!lineups.has(k)) lineups.set(k, []);
+    lineups.get(k)!.push(l);
+  }
+  transfers.sort((a, b) => b.gameweek - a.gameweek || b.id - a.id);
 
   competitions.sort((a, b) => a.sort - b.sort || a.id - b.id);
   stages.sort((a, b) => a.sort - b.sort || a.id - b.id);
@@ -71,8 +91,10 @@ export async function loadWorld(seasonId?: number): Promise<World> {
   rounds.sort((a, b) => a.gameweek - b.gameweek || a.number - b.number);
   ties.sort((a, b) => a.sort - b.sort || a.id - b.id);
   fixtures.sort((a, b) => a.sort - b.sort || a.id - b.id);
-  return {
+  const w: World = {
     season, seasons, competitions, stages, groups, groupTeams, rounds, ties, fixtures, teams, members, penalties, gwState,
+    transfers, windows: windows.sort((a, b) => b.fromGw - a.fromGw || b.id - a.id), lineups, cupApps: new Map(),
+    cupTiedMembers: new Set(transfers.filter((x) => x.cupTied && x.toMemberId).map((x) => x.toMemberId!)),
     teamById: new Map(teams.map((t) => [t.id, t])),
     roundById: new Map(rounds.map((r) => [r.id, r])),
     stageById: new Map(stages.map((s) => [s.id, s])),
@@ -80,6 +102,53 @@ export async function loadWorld(seasonId?: number): Promise<World> {
     compById: new Map(competitions.map((c) => [c.id, c])),
     tieById: new Map(ties.map((t) => [t.id, t])),
   };
+  for (const rows of lineups.values()) for (const l of rows) noteCupApp(w, l.fixtureId, l.teamId, l.fplEntryId);
+  return w;
+}
+
+/** The competition a fixture belongs to. */
+export function fixtureCompetition(w: World, f: Fixture): Competition {
+  return w.compById.get(w.stageById.get(w.roundById.get(f.roundId)!.stageId)!.competitionId)!;
+}
+
+/** Remember that a manager played a cup match for a team (cup-tied rule). */
+export function noteCupApp(w: World, fixtureId: number, teamId: number, fplEntryId: number) {
+  const f = w.fixtures.find((x) => x.id === fixtureId);
+  if (!f) return;
+  const comp = fixtureCompetition(w, f);
+  if (comp.kind === "league") return;
+  const k = `${comp.id}:${fplEntryId}`;
+  if (!w.cupApps.has(k)) w.cupApps.set(k, new Set());
+  w.cupApps.get(k)!.add(teamId);
+}
+
+/** Manager joined with a cup-tied transfer and already played this cup for another team. */
+export function isCupTied(w: World, m: Member, competitionId: number): boolean {
+  if (!w.cupTiedMembers.has(m.id)) return false;
+  const teams = w.cupApps.get(`${competitionId}:${m.fplEntryId}`);
+  return !!teams && [...teams].some((id) => id !== m.teamId);
+}
+
+/**
+ * The managers who count for `teamId` in match `f`: the frozen line-up once the match is final,
+ * otherwise the team's managers that gameweek, minus any who are cup-tied. Members are returned with
+ * `teamId` set to this side, even if they have since moved.
+ */
+export function fixtureSide(w: World, f: Fixture, teamId: number): Member[] {
+  const frozen = w.lineups.get(`${f.id}:${teamId}`);
+  if (frozen) {
+    const byId = new Map(w.members.map((m) => [m.id, m]));
+    return frozen.map((l) => {
+      const m = l.memberId ? byId.get(l.memberId) : undefined;
+      return m
+        ? { ...m, teamId }
+        : { id: -l.fplEntryId, seasonId: w.season.id, teamId, fplEntryId: l.fplEntryId, playerName: l.playerName, entryName: l.entryName,
+            fromGw: 1, toGw: null, isCaptain: false, sort: 99, createdAt: new Date(0) };
+    });
+  }
+  const gw = w.roundById.get(f.roundId)!.gameweek;
+  const comp = fixtureCompetition(w, f);
+  return w.members.filter((m) => m.teamId === teamId && m.fromGw <= gw && (m.toGw === null || gw < m.toGw) && !isCupTied(w, m, comp.id));
 }
 
 export const zonesOf = (s: Stage): Zone[] => {

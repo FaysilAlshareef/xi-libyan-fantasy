@@ -27,6 +27,8 @@ export default async function PublicLayout({ children }: LayoutProps<"/">) {
               { href: "/gameweeks", label: t("nav.gameweeks") },
               ...comps.map((c) => ({ href: `/c/${c.slug}`, label: nm(locale, c) })),
               { href: "/teams", label: t("nav.teams") },
+              { href: "/players", label: t("nav.players") },
+              { href: "/mercato", label: t("nav.mercato") },
               { href: "/compare", label: t("nav.compare") },
             ]}
           />

@@ -18,6 +18,7 @@ import { dailySync, syncFinal, syncLive } from "@/lib/sync";
 import { roundRobin } from "@/lib/schedule";
 import { createSeason, currentSeason } from "@/lib/season";
 import { importFixtures, importTeams, type ImportReport } from "@/lib/importer";
+import { cancelTransfer as undoTransfer, makeTransfers, type TransferInput } from "@/lib/mercato";
 
 /* ------------------------------- helpers ------------------------------- */
 
@@ -391,6 +392,86 @@ export async function refreshMemberNames(fd: FormData) {
     }
     return t("m.namesRefreshed", { n });
   }, false);
+}
+
+/* ------------------------------- mercato ------------------------------- */
+
+export async function saveWindow(fd: FormData) {
+  return guarded(fd, "act.saveWindow", async ({ t }) => {
+    const id = num(fd, "id");
+    const fromGw = num(fd, "fromGw"), toGw = num(fd, "toGw");
+    const name = str(fd, "name");
+    if (!name) throw new Error(t("m.nameRequired"));
+    if (!fromGw || !toGw || fromGw < 1 || toGw > 38 || toGw < fromGw) throw new Error(t("mk.err.badRange"));
+    const values = {
+      name, nameAr: opt(fd, "nameAr"), fromGw, toGw,
+      maxSignings: bool(fd, "limitSignings") ? Math.max(0, num(fd, "maxSignings") ?? 0) : null,
+      fullSquad: bool(fd, "fullSquad"), cupTied: bool(fd, "cupTied"),
+    };
+    if (id) await db.update(schema.transferWindows).set(values).where(eq(schema.transferWindows.id, id));
+    else await db.insert(schema.transferWindows).values({ ...values, seasonId: (await currentSeason()).id });
+    return t("mk.log.windowSaved", { name, from: fromGw, to: toGw });
+  }, false);
+}
+
+export async function setWindowOpen(fd: FormData) {
+  return guarded(fd, "act.windowOpen", async ({ t }) => {
+    const id = num(fd, "id")!;
+    const open = bool(fd, "open");
+    const [win] = await db.select().from(schema.transferWindows).where(eq(schema.transferWindows.id, id));
+    if (!win) throw new Error(t("mk.err.noWindow"));
+    // One window at a time.
+    if (open) await db.update(schema.transferWindows).set({ isOpen: false }).where(eq(schema.transferWindows.seasonId, win.seasonId));
+    await db.update(schema.transferWindows).set({ isOpen: open }).where(eq(schema.transferWindows.id, id));
+    return t(open ? "mk.log.opened" : "mk.log.closed", { name: win.name });
+  }, false);
+}
+
+export async function deleteWindow(fd: FormData) {
+  return guarded(fd, "act.deleteWindow", async ({ t }) => {
+    const id = num(fd, "id")!;
+    const [win] = await db.select().from(schema.transferWindows).where(eq(schema.transferWindows.id, id));
+    if (!win) throw new Error(t("mk.err.noWindow"));
+    const used = await db.select({ id: schema.transfers.id }).from(schema.transfers).where(eq(schema.transfers.windowId, id)).limit(1);
+    if (used.length) throw new Error(t("mk.err.windowUsed"));
+    await db.delete(schema.transferWindows).where(eq(schema.transferWindows.id, id));
+    return t("mk.log.windowDeleted", { name: win.name });
+  }, false);
+}
+
+/** One transfer form: move, sign from outside the league, release, or swap two managers. */
+export async function makeTransfer(fd: FormData) {
+  return guarded(fd, "act.transfer", async ({ t }) => {
+    const admin = await requireAdmin();
+    const kind = str(fd, "kind");
+    const gameweek = num(fd, "gameweek");
+    if (!gameweek) throw new Error(t("mk.err.gwRequired"));
+    let ops: TransferInput[];
+    if (kind === "sign") {
+      const raw = str(fd, "fplEntryId");
+      const fplEntryId = Number(raw.match(/entry\/(\d+)/)?.[1] ?? raw);
+      if (!Number.isInteger(fplEntryId) || fplEntryId <= 0) throw new Error(t("m.invalidFplId"));
+      ops = [{ kind: "sign", fplEntryId, toTeamId: num(fd, "toTeamId")! }];
+    } else if (kind === "move") {
+      ops = [{ kind: "move", memberId: num(fd, "memberId")!, toTeamId: num(fd, "toTeamId")! }];
+    } else if (kind === "release") {
+      ops = [{ kind: "release", memberId: num(fd, "memberId")! }];
+    } else if (kind === "swap") {
+      const [a, b] = await db.select().from(schema.members).where(inArray(schema.members.id, [num(fd, "memberId")!, num(fd, "memberB")!]));
+      if (!a || !b) throw new Error(t("mk.err.noMember"));
+      if (a.teamId === b.teamId) throw new Error(t("mk.err.sameTeam"));
+      ops = [{ kind: "move", memberId: a.id, toTeamId: b.teamId }, { kind: "move", memberId: b.id, toTeamId: a.teamId }];
+    } else throw new Error(t("mk.err.badKind"));
+    if (ops.some((o) => ("memberId" in o && !o.memberId) || ("toTeamId" in o && !o.toTeamId))) throw new Error(t("mk.err.incomplete"));
+    const lines = await makeTransfers(ops, {
+      t, seasonId: (await currentSeason()).id, adminName: `${admin.displayName} (@${admin.username})`, gameweek, note: opt(fd, "note"),
+    });
+    return lines.join(" · ");
+  });
+}
+
+export async function cancelTransfer(fd: FormData) {
+  return guarded(fd, "act.cancelTransfer", async ({ t }) => undoTransfer(num(fd, "id")!, t));
 }
 
 /* ---------------------------- competitions ---------------------------- */

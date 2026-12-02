@@ -1,25 +1,28 @@
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Fixture, Member } from "@/db/schema";
 import { dataChanged } from "./cache";
-import { loadWorld, resolveSource, type World } from "./world";
+import { fixtureSide, loadWorld, noteCupApp, resolveSource, type World } from "./world";
 
 type EntryRow = typeof schema.entryGameweeks.$inferSelect;
 
 export const memberActive = (m: Member, gw: number) => m.fromGw <= gw && (m.toGw === null || gw < m.toGw);
 
-/** Team score in a gameweek: sum of members' net points (after hits) minus score penalties. */
+/**
+ * Team score in a match: sum of the side's managers' net points (after hits) minus score penalties.
+ * `side` is `fixtureSide(...)`: the frozen line-up once the match is final.
+ */
 export function teamScore(
   w: World,
   entries: Map<string, EntryRow>,
   teamId: number,
+  side: Member[],
   gw: number,
   countChips: boolean,
   competitionId: number,
 ): number {
   let total = 0;
-  for (const m of w.members) {
-    if (m.teamId !== teamId || !memberActive(m, gw)) continue;
+  for (const m of side) {
     const e = entries.get(`${m.fplEntryId}:${gw}`);
     if (!e) continue;
     const pts = countChips ? e.points : (e.noChipPoints ?? e.points);
@@ -61,8 +64,8 @@ export async function recomputeAll(seasonId?: number): Promise<{ fixtures: numbe
       let hs: number | null = null, as: number | null = null;
       if (!f.homeTeamId || !f.awayTeamId) status = "scheduled";
       else if (status !== "scheduled") {
-        hs = teamScore(w, entries, f.homeTeamId, round.gameweek, stage.countChips, stage.competitionId);
-        as = teamScore(w, entries, f.awayTeamId, round.gameweek, stage.countChips, stage.competitionId);
+        hs = teamScore(w, entries, f.homeTeamId, fixtureSide(w, f, f.homeTeamId), round.gameweek, stage.countChips, stage.competitionId);
+        as = teamScore(w, entries, f.awayTeamId, fixtureSide(w, f, f.awayTeamId), round.gameweek, stage.countChips, stage.competitionId);
       }
       if (f.status !== status || f.homeScore !== hs || f.awayScore !== as) {
         f.status = status; f.homeScore = hs; f.awayScore = as;
@@ -88,8 +91,31 @@ export async function recomputeAll(seasonId?: number): Promise<{ fixtures: numbe
     if (!tieChanged) break;
   }
 
+  // 3. freeze line-ups of finished matches, so later transfers never change them.
+  //    A line-up is dropped again if the match stops being final or a knockout slot changes team.
+  const newLineups: (typeof schema.fixtureLineups.$inferInsert)[] = [];
+  const staleLineups: { fixtureId: number; teamId: number }[] = [];
+  for (const f of w.fixtures) {
+    const sides = f.status === "final" && f.homeTeamId && f.awayTeamId ? [f.homeTeamId, f.awayTeamId] : [];
+    for (const key of [...w.lineups.keys()].filter((k) => k.startsWith(`${f.id}:`))) {
+      const teamId = Number(key.split(":")[1]);
+      if (!sides.includes(teamId)) { staleLineups.push({ fixtureId: f.id, teamId }); w.lineups.delete(key); }
+    }
+    for (const teamId of sides) {
+      if (w.lineups.has(`${f.id}:${teamId}`)) continue;
+      const rows = fixtureSide(w, f, teamId).map((m) => ({
+        fixtureId: f.id, teamId, fplEntryId: m.fplEntryId, memberId: m.id > 0 ? m.id : null, playerName: m.playerName, entryName: m.entryName,
+      }));
+      w.lineups.set(`${f.id}:${teamId}`, rows);
+      for (const r of rows) noteCupApp(w, f.id, teamId, r.fplEntryId);
+      newLineups.push(...rows);
+    }
+  }
+
   const now = new Date();
   const stmts = [
+    ...staleLineups.map((x) => db.delete(schema.fixtureLineups).where(and(eq(schema.fixtureLineups.fixtureId, x.fixtureId), eq(schema.fixtureLineups.teamId, x.teamId)))),
+    ...chunk(newLineups, 50).map((rows) => db.insert(schema.fixtureLineups).values(rows).onConflictDoNothing()),
     ...[...changedFixtures.values()].map((f) =>
       db.update(schema.fixtures)
         .set({ homeTeamId: f.homeTeamId, awayTeamId: f.awayTeamId, homeScore: f.homeScore, awayScore: f.awayScore, status: f.status, updatedAt: now })
@@ -104,4 +130,15 @@ export async function recomputeAll(seasonId?: number): Promise<{ fixtures: numbe
   // Every sync and admin change ends here, after points and scores were written.
   dataChanged();
   return { fixtures: changedFixtures.size, ties: changedTies.size };
+}
+
+function chunk<T>(xs: T[], n: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < xs.length; i += n) out.push(xs.slice(i, i + n));
+  return out;
+}
+
+/** Throw away a match's frozen line-ups so the next recompute takes them from current memberships. */
+export async function unfreezeFixtures(fixtureIds: number[]) {
+  if (fixtureIds.length) await db.delete(schema.fixtureLineups).where(inArray(schema.fixtureLineups.fixtureId, fixtureIds));
 }

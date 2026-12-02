@@ -1,8 +1,7 @@
 import "server-only";
 import type { Member, Team } from "@/db/schema";
-import { memberActive } from "./engine";
 import { seasonEntryRows } from "./view";
-import type { World } from "./world";
+import { fixtureSide, type World } from "./world";
 
 export type ManagerTotal = {
   member: Member;
@@ -19,19 +18,23 @@ export type ManagerSort = "total" | "avg" | "best" | "hits";
 
 /**
  * Every manager's net points (after hits) in one competition, counted the way team scores are:
- * only the gameweeks his team played in this competition (live ones included), chips per stage.
+ * the line-ups of the matches played in this competition (live ones included), chips per stage.
+ * A manager who changed teams gets one row per team.
  */
 export async function competitionManagerTotals(w: World, competitionId: number): Promise<ManagerTotal[]> {
-  // team -> gameweeks it played in this competition, with that stage's chip rule
-  const played = new Map<number, Map<number, boolean>>();
+  // `${teamId}:${fplEntryId}` -> the member and the gameweeks he played, with that stage's chip rule
+  const played = new Map<string, { member: Member; gws: Map<number, boolean> }>();
   for (const f of w.fixtures) {
     if (f.status === "scheduled" || !f.homeTeamId || !f.awayTeamId) continue;
     const round = w.roundById.get(f.roundId)!;
     const stage = w.stageById.get(round.stageId)!;
     if (stage.competitionId !== competitionId) continue;
     for (const id of [f.homeTeamId, f.awayTeamId]) {
-      if (!played.has(id)) played.set(id, new Map());
-      played.get(id)!.set(round.gameweek, stage.countChips);
+      for (const m of fixtureSide(w, f, id)) {
+        const k = `${id}:${m.fplEntryId}`;
+        if (!played.has(k)) played.set(k, { member: m, gws: new Map() });
+        played.get(k)!.gws.set(round.gameweek, stage.countChips);
+      }
     }
   }
   if (!played.size) return [];
@@ -39,13 +42,13 @@ export async function competitionManagerTotals(w: World, competitionId: number):
   const rows = await seasonEntryRows(w.season.id);
   const entries = new Map(rows.map((e) => [`${e.fplEntryId}:${e.gameweek}`, e]));
 
-  return w.members
-    .filter((m) => played.has(m.teamId) && !w.teamById.get(m.teamId)?.removed)
-    .map((m) => {
+  return [...played.values()]
+    .filter(({ member: m }) => !w.teamById.get(m.teamId)?.removed)
+    .map(({ member: m, gws: played }) => {
       let gws = 0, total = 0, hits = 0, chips = 0;
       let best: ManagerTotal["best"] = null;
-      for (const [gw, countChips] of played.get(m.teamId)!) {
-        const e = memberActive(m, gw) ? entries.get(`${m.fplEntryId}:${gw}`) : undefined;
+      for (const [gw, countChips] of played) {
+        const e = entries.get(`${m.fplEntryId}:${gw}`);
         if (!e) continue;
         const net = (countChips ? e.points : (e.noChipPoints ?? e.points)) - e.transferCost;
         gws++;

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Team } from "@/db/schema";
 import type { T, TKey } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n-server";
@@ -90,6 +91,7 @@ export async function LineupCard({ lineup }: { lineup: ManagerLineup }) {
         <div className="min-w-0 flex-1">
           <div dir="auto" className="truncate font-semibold">{lineup.member.playerName || `#${lineup.member.fplEntryId}`}</div>
           <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted">
+            {lineup.member.fplEntryId > 0 && <Link href={`/players/${lineup.member.fplEntryId}`} className="text-neon/80 hover:text-neon">{t("pl.card")}</Link>}
             {armband && <span>{t("lu.captainShort")}: <bdi className="text-text">{armband.name}</bdi></span>}
             {lineup.chip && <span className="rounded bg-neon/15 px-1.5 text-neon">{t(`chip.${lineup.chip}` as TKey)}</span>}
           </div>

@@ -5,11 +5,10 @@ import type { Team } from "@/db/schema";
 import { LiveRefresh } from "@/components/public-client";
 import { LineupCard, PlayerDiff } from "@/components/lineups";
 import { Crest, Heading, LiveBadge } from "@/components/ui";
-import { memberActive } from "@/lib/engine";
 import { STRIPPABLE_CHIPS } from "@/lib/fpl";
 import { lineupsFor, playerDiff } from "@/lib/lineups";
 import { getPublicWorld, liveInfo, seasonEntryRows, sortMembers } from "@/lib/view";
-import { tieResult, type World } from "@/lib/world";
+import { fixtureSide, tieResult, type World } from "@/lib/world";
 import { ScoreText } from "@/components/match-table";
 import { lbl, nm, type Locale, type T, type TKey } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n-server";
@@ -32,8 +31,8 @@ export default async function MatchPage({ params }: PageProps<"/match/[id]">) {
   const away = f.awayTeamId ? w.teamById.get(f.awayTeamId) : null;
   const gw = round.gameweek;
 
-  const teamIds = [home?.id, away?.id].filter(Boolean) as number[];
-  const members = w.members.filter((m) => teamIds.includes(m.teamId) && memberActive(m, gw));
+  // The frozen line-up once the match is over, so later transfers never change it.
+  const members = [home, away].flatMap((team) => (team ? fixtureSide(w, f, team.id) : []));
   const memberIds = new Set(members.map((m) => m.fplEntryId));
   const rows = (await seasonEntryRows(w.season.id)).filter((r) => r.gameweek === gw && memberIds.has(r.fplEntryId));
   const rowByEntry = new Map(rows.map((r) => [r.fplEntryId, r]));
