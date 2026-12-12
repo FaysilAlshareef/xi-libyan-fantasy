@@ -163,7 +163,7 @@ export async function makeTransfers(ops: TransferInput[], c: Ctx): Promise<strin
     await db.insert(schema.transfers).values({
       seasonId, windowId: win.id, fplEntryId: p.entry.id, playerName: p.entry.playerName, entryName: p.entry.entryName,
       fromTeamId: p.out?.teamId ?? null, toTeamId: p.inTeam ?? null, fromMemberId: p.out?.id ?? null, toMemberId: toMemberIds.get(p) ?? null,
-      gameweek: gw, cupTied: win.cupTied && !!p.inTeam, batchId, wasCaptain: !!p.out?.isCaptain, note: c.note, adminName: c.adminName,
+      gameweek: gw, batchId, wasCaptain: !!p.out?.isCaptain, note: c.note, adminName: c.adminName,
     });
     const from = p.out ? teamById.get(p.out.teamId)?.short : null;
     const to = p.inTeam ? teamById.get(p.inTeam)?.short : null;

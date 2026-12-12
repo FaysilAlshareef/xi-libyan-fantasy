@@ -29,10 +29,6 @@ export type World = {
   windows: TransferWindow[];
   /** Frozen line-ups of finished matches, by `${fixtureId}:${teamId}`. */
   lineups: Map<string, FixtureLineup[]>;
-  /** Teams each manager has played for in a cup, by `${competitionId}:${fplEntryId}`. */
-  cupApps: Map<string, Set<number>>;
-  /** Memberships that started with a cup-tied transfer. */
-  cupTiedMembers: Set<number>;
   // indexes
   teamById: Map<number, Team>;
   roundById: Map<number, Round>;
@@ -94,8 +90,7 @@ export async function loadWorld(seasonId?: number): Promise<World> {
   fixtures.sort((a, b) => a.sort - b.sort || a.id - b.id);
   const w: World = {
     season, seasons, competitions, stages, groups, groupTeams, rounds, ties, fixtures, teams, members, penalties, gwState,
-    transfers, windows: windows.sort((a, b) => b.fromGw - a.fromGw || b.id - a.id), lineups, cupApps: new Map(),
-    cupTiedMembers: new Set(transfers.filter((x) => x.cupTied && x.toMemberId).map((x) => x.toMemberId!)),
+    transfers, windows: windows.sort((a, b) => b.fromGw - a.fromGw || b.id - a.id), lineups,
     teamById: new Map(teams.map((t) => [t.id, t])),
     roundById: new Map(rounds.map((r) => [r.id, r])),
     stageById: new Map(stages.map((s) => [s.id, s])),
@@ -103,7 +98,6 @@ export async function loadWorld(seasonId?: number): Promise<World> {
     compById: new Map(competitions.map((c) => [c.id, c])),
     tieById: new Map(ties.map((t) => [t.id, t])),
   };
-  for (const rows of lineups.values()) for (const l of rows) noteCupApp(w, l.fixtureId, l.teamId, l.fplEntryId);
   return w;
 }
 
@@ -112,27 +106,9 @@ export function fixtureCompetition(w: World, f: Fixture): Competition {
   return w.compById.get(w.stageById.get(w.roundById.get(f.roundId)!.stageId)!.competitionId)!;
 }
 
-/** Remember that a manager played a cup match for a team (cup-tied rule). */
-export function noteCupApp(w: World, fixtureId: number, teamId: number, fplEntryId: number) {
-  const f = w.fixtures.find((x) => x.id === fixtureId);
-  if (!f) return;
-  const comp = fixtureCompetition(w, f);
-  if (comp.kind === "league") return;
-  const k = `${comp.id}:${fplEntryId}`;
-  if (!w.cupApps.has(k)) w.cupApps.set(k, new Set());
-  w.cupApps.get(k)!.add(teamId);
-}
-
-/** Manager joined with a cup-tied transfer and already played this cup for another team. */
-export function isCupTied(w: World, m: Member, competitionId: number): boolean {
-  if (!w.cupTiedMembers.has(m.id)) return false;
-  const teams = w.cupApps.get(`${competitionId}:${m.fplEntryId}`);
-  return !!teams && [...teams].some((id) => id !== m.teamId);
-}
-
 /**
  * The managers who count for `teamId` in match `f`: the frozen line-up once the match is final,
- * otherwise the team's managers that gameweek, minus any who are cup-tied. Members are returned with
+ * otherwise the team's managers that gameweek. Members are returned with
  * `teamId` set to this side, even if they have since moved.
  */
 export function fixtureSide(w: World, f: Fixture, teamId: number): Member[] {
@@ -148,8 +124,7 @@ export function fixtureSide(w: World, f: Fixture, teamId: number): Member[] {
     });
   }
   const gw = w.roundById.get(f.roundId)!.gameweek;
-  const comp = fixtureCompetition(w, f);
-  return w.members.filter((m) => m.teamId === teamId && m.fromGw <= gw && (m.toGw === null || gw < m.toGw) && !isCupTied(w, m, comp.id));
+  return w.members.filter((m) => m.teamId === teamId && m.fromGw <= gw && (m.toGw === null || gw < m.toGw));
 }
 
 export const zonesOf = (s: Stage): Zone[] => {

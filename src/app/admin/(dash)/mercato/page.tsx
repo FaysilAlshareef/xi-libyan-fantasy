@@ -141,7 +141,6 @@ export default async function AdminMercato() {
                   <span className="flex items-center gap-1 text-muted">
                     {x.fromTeamId ? teamById.get(x.fromTeamId)?.short : t("mk.outside")} → {x.toTeamId ? teamById.get(x.toTeamId)?.short : t("mk.outside")}
                   </span>
-                  {x.cupTied && <span className="rounded bg-amber/20 px-1.5 text-[10px] text-amber">{t("mk.cupTied")}</span>}
                   {x.note && <span className="text-xs text-muted">“{x.note}”</span>}
                   <span className="ms-auto text-xs text-muted">{x.adminName}</span>
                   {canCancel && (
@@ -165,7 +164,6 @@ function rules(w: TransferWindow, t: T) {
   return [
     w.fullSquad ? t("mk.rule.fullSquad", { n: SQUAD_SIZE }) : null,
     w.maxSignings !== null ? t("mk.rule.max", { n: w.maxSignings }) : null,
-    w.cupTied ? t("mk.rule.cupTied") : null,
     // Always on, whatever the window says.
     t("mk.rule.gw1"),
     t("mk.rule.chips"),
@@ -203,7 +201,6 @@ function WindowForm({ t, w }: { t: T; w?: TransferWindow }) {
       <label><span className="label">{t("mk.f.fromGw")}</span><input name="fromGw" type="number" min={1} max={38} required defaultValue={w?.fromGw} className="input" /></label>
       <label><span className="label">{t("mk.f.toGw")}</span><input name="toGw" type="number" min={1} max={38} required defaultValue={w?.toGw} className="input" /></label>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="fullSquad" defaultChecked={w?.fullSquad ?? true} />{t("mk.rule.fullSquad", { n: SQUAD_SIZE })}</label>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="cupTied" defaultChecked={w?.cupTied ?? true} />{t("mk.rule.cupTied")}</label>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" name="limitSignings" defaultChecked={w ? w.maxSignings !== null : true} />
         {t("mk.f.maxSignings")}

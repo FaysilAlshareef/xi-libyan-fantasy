@@ -406,7 +406,7 @@ export async function saveWindow(fd: FormData) {
     const values = {
       name, nameAr: opt(fd, "nameAr"), fromGw, toGw,
       maxSignings: bool(fd, "limitSignings") ? Math.max(0, num(fd, "maxSignings") ?? 0) : null,
-      fullSquad: bool(fd, "fullSquad"), cupTied: bool(fd, "cupTied"),
+      fullSquad: bool(fd, "fullSquad"), cupTied: false,
     };
     if (id) await db.update(schema.transferWindows).set(values).where(eq(schema.transferWindows.id, id));
     else await db.insert(schema.transferWindows).values({ ...values, seasonId: (await currentSeason()).id });

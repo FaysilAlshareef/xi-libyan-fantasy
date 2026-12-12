@@ -35,7 +35,6 @@ export async function TransferList({ w, transfers, teamId }: { w: World; transfe
               {to ? <Link href={`/teams/${to.id}`} className="flex items-center gap-1 hover:text-neon"><Crest team={to} size={20} />{to.short}</Link>
                 : <span className="text-muted">{t("mk.outside")}</span>}
             </span>
-            {x.cupTied && <span className="rounded bg-amber/20 px-1.5 text-[10px] text-amber" title={t("mk.cupTiedHelp")}>{t("mk.cupTied")}</span>}
           </li>
         );
       })}

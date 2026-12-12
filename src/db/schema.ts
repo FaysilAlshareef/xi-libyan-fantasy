@@ -286,6 +286,7 @@ export const transferWindows = sqliteTable(
     /** A team can't go above the squad size (3) with a signing. */
     fullSquad: integer("full_squad", { mode: "boolean" }).notNull().default(true),
     /** A manager who already played a cup for one team doesn't count for his new team in that cup. */
+    /** No longer used: the cup-tied rule was dropped. Kept so the database needs no migration. */
     cupTied: integer("cup_tied", { mode: "boolean" }).notNull().default(true),
     createdAt: createdAt(),
   },
@@ -311,6 +312,7 @@ export const transfers = sqliteTable(
     toMemberId: integer("to_member_id").references(() => members.id, { onDelete: "set null" }),
     /** First gameweek the move counts. */
     gameweek: integer("gameweek").notNull(),
+    /** No longer used: the cup-tied rule was dropped. Kept so the database needs no migration. */
     cupTied: integer("cup_tied", { mode: "boolean" }).notNull().default(false),
     /** Transfers made together (both halves of a swap) share this and are undone together. */
     batchId: text("batch_id"),

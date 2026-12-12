@@ -35,7 +35,6 @@ export default async function MercatoPage() {
           <ul className="flex flex-wrap gap-2 text-sm">
             {open.fullSquad && <li className="tag text-sm">{t("mk.rule.fullSquad", { n: SQUAD_SIZE })}</li>}
             {open.maxSignings !== null && <li className="tag text-sm">{t("mk.rule.max", { n: open.maxSignings })}</li>}
-            {open.cupTied && <li className="tag text-sm">{t("mk.rule.cupTied")}</li>}
             <li className="tag text-sm">{t("mk.rule.gw1")}</li>
             <li className="tag text-sm">{t("mk.rule.chips")}</li>
           </ul>

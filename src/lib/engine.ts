@@ -3,7 +3,7 @@ import { db, schema } from "@/db";
 import type { Fixture, Member } from "@/db/schema";
 import { dataChanged } from "./cache";
 import { countedPoints, inheritedChips } from "./chips";
-import { fixtureSide, loadWorld, noteCupApp, resolveSource, type World } from "./world";
+import { fixtureSide, loadWorld, resolveSource, type World } from "./world";
 
 type EntryRow = typeof schema.entryGameweeks.$inferSelect;
 
@@ -109,7 +109,6 @@ export async function recomputeAll(seasonId?: number): Promise<{ fixtures: numbe
         fixtureId: f.id, teamId, fplEntryId: m.fplEntryId, memberId: m.id > 0 ? m.id : null, playerName: m.playerName, entryName: m.entryName,
       }));
       w.lineups.set(`${f.id}:${teamId}`, rows);
-      for (const r of rows) noteCupApp(w, f.id, teamId, r.fplEntryId);
       newLineups.push(...rows);
     }
   }
