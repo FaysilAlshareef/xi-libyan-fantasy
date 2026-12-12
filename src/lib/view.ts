@@ -8,6 +8,7 @@ import { FAV_COOKIE } from "./prefs";
 import { countedPoints, inheritedChips } from "./chips";
 import { getBootstrap } from "./fpl";
 import { SEASON_COOKIE, allSeasons, currentSeason } from "./season";
+import { after } from "next/server";
 import { ensureFresh } from "./sync";
 import { currentGameweekFromState, loadWorld, type World } from "./world";
 
@@ -26,9 +27,11 @@ export async function favoriteTeamId(w: World): Promise<number | null> {
   return w.members.some((m) => m.teamId === v) || w.groupTeams.some((g) => g.teamId === v) ? v : null;
 }
 
-/** Load data for a public page, refreshing live scores first when they are stale. Read-only: shared between requests. */
+/** Load data for a public page. Read-only: shared between requests. */
 export async function getPublicWorld(): Promise<World> {
-  await ensureFresh();
+  // Live scores come from the GitHub Actions job; this only covers for it if it falls behind,
+  // after the page is sent, so no visitor waits for a sync.
+  after(ensureFresh);
   const seasonId = await viewedSeasonId();
   return memo(`world:${seasonId ?? "current"}`, () => loadWorld(seasonId));
 }

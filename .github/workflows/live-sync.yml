@@ -1,0 +1,79 @@
+# Live scores every 5 minutes while a gameweek is in play: runs scripts/live-sync.mts here on
+# GitHub (not on the small site server), writing straight to the Turso database, then tells the
+# site to reload its cache. Outside a gameweek it only checks FPL and stops, plus one full run an
+# hour so a finished gameweek is promoted to FPL's final numbers.
+#
+# Needs repo secrets TURSO_DATABASE_URL, TURSO_AUTH_TOKEN and CRON_SECRET (same as the host),
+# and the repo variable SITE_URL. GitHub may start scheduled runs a few minutes late; the site
+# covers for it on its own if no sync has landed for 15 minutes.
+name: Live sync
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Run the sync even if no gameweek looks live
+        type: boolean
+        default: false
+
+concurrency:
+  group: live-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: ${{ vars.SITE_URL != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Is a gameweek in play?
+        id: gate
+        env:
+          FORCE: ${{ inputs.force }}
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_OUTPUT"
+          import json, os, time, urllib.request
+          from datetime import datetime, timezone
+          run, why = False, "no gameweek in play"
+          if os.environ.get("FORCE") == "true":
+              run, why = True, "forced"
+          else:
+              try:
+                  req = urllib.request.Request("https://fantasy.premierleague.com/api/bootstrap-static/", headers={"User-Agent": "Mozilla/5.0 (XI Libyan Fantasy live sync)"})
+                  events = json.load(urllib.request.urlopen(req, timeout=30))["events"]
+                  cur = next((e for e in events if e["is_current"]), None)
+                  started = cur and datetime.fromisoformat(cur["deadline_time"].replace("Z", "+00:00")) < datetime.now(timezone.utc)
+                  if started and not (cur["finished"] and cur["data_checked"]):
+                      run, why = True, f"GW{cur['id']} in play"
+                  elif started and time.gmtime().tm_min < 5:
+                      run, why = True, f"hourly check for GW{cur['id']} final numbers"
+              except Exception as e:
+                  run, why = True, f"couldn't read FPL ({e}); let the sync decide"
+          print(f"run={'true' if run else 'false'}")
+          print(f"why={why}")
+          EOF
+      - name: Decision
+        run: echo "${{ steps.gate.outputs.why }} → run=${{ steps.gate.outputs.run }}"
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.run == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.run == 'true'
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install
+        if: steps.gate.outputs.run == 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Sync live scores
+        if: steps.gate.outputs.run == 'true'
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: |
+          if [ -z "$TURSO_DATABASE_URL" ]; then echo "::error::Add the TURSO_DATABASE_URL and TURSO_AUTH_TOKEN repo secrets"; exit 1; fi
+          npx tsx --conditions=react-server scripts/live-sync.mts

@@ -12,7 +12,9 @@ import { currentSeason } from "./season";
 // Cached: it is read on every match page and live check; changing the season clears the cache.
 const sid = async () => (await memo("season:current", currentSeason)).id;
 
-const LIVE_TTL_MS = 2 * 60_000;
+// The live sync runs from GitHub Actions every 5 minutes (scripts/live-sync.mts). Page loads only
+// step in, in the background, if it hasn't run for this long (GitHub's schedule can be late).
+const LIVE_TTL_MS = 15 * 60_000;
 const FRESH_CHECK_MS = 30_000;
 const freshness = ((globalThis as unknown as { __freshness?: { checkedAt?: number } }).__freshness ??= {});
 
@@ -152,8 +154,28 @@ export async function syncLive(gw: number): Promise<string> {
 }
 
 /**
- * Called on public page loads. Refreshes the current gameweek at most every 2 minutes,
- * and promotes it to final once FPL confirms the data. Never throws.
+ * One run of the live job (GitHub Actions, every 5 minutes): refreshes the current gameweek while
+ * its matches are on, and promotes it to final once FPL confirms the data. Returns what it did,
+ * or null when there was nothing to do.
+ */
+export async function liveTick(): Promise<string | null> {
+  const boot = await getBootstrap(0);
+  const cur = boot.events.find((e) => e.is_current);
+  if (!cur || new Date(cur.deadline_time).getTime() > Date.now()) return null;
+  const seasonId = await sid();
+  const [state] = await db.select().from(schema.gameweekState)
+    .where(and(eq(schema.gameweekState.seasonId, seasonId), eq(schema.gameweekState.gameweek, cur.id)));
+  if (state?.finalSyncedAt) return null;
+  if ((await allEntryIds(cur.id)).length === 0) return null;
+  if (cur.finished && cur.data_checked) return syncFinal([cur.id]);
+  // All matches over: nothing changes until FPL checks the data.
+  if (state?.endedAt) return null;
+  return syncLive(cur.id);
+}
+
+/**
+ * Backstop on public page loads, run after the page is sent: refreshes the current gameweek only
+ * if the live job hasn't for 15 minutes, and promotes it to final once FPL confirms. Never throws.
  */
 export async function ensureFresh(): Promise<void> {
   // The check itself costs several database reads, so run it at most every 30 seconds per server.
