@@ -48,7 +48,8 @@ export async function loadWorld(seasonId?: number): Promise<World> {
   const season = (seasonId && seasons.find((s) => s.id === seasonId)) || (await currentSeason());
   const sid = season.id;
   const [allComps, allStages, allGroups, allGroupTeams, allRounds, allTies, allFixtures, teams, members, penalties, gwState, transfers, allLineups, windows] =
-    await Promise.all([
+    // One round trip to the database for all of them, instead of fourteen.
+    await db.batch([
       db.select().from(schema.competitions).where(eq(schema.competitions.seasonId, sid)),
       db.select().from(schema.stages),
       db.select().from(schema.stageGroups),

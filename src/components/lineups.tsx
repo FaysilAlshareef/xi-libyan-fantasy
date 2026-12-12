@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { Team } from "@/db/schema";
 import type { T, TKey } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n-server";
-import { proxied } from "@/lib/img";
+import { shotImg } from "@/lib/img";
 import type { DiffRow, LineupPlayer, ManagerLineup } from "@/lib/lineups";
 import { LineupShot } from "./lineup-shot";
 import { BrandMark, Crest, NumSeq } from "./ui";
@@ -82,7 +82,7 @@ const onPitch = (p: LineupPlayer) => (p.pick.position <= 11 && !p.subOut) || p.s
 
 /** FPL's shirt for a club (the goalkeeper's own kit when `keeper`). */
 const shirt = (code: number | null, keeper: boolean) =>
-  code ? proxied(`https://fantasy.premierleague.com/dist/img/shirts/standard/shirt_${code}${keeper ? "_1" : ""}-110.webp`) : null;
+  code ? shotImg(`https://fantasy.premierleague.com/dist/img/shirts/standard/shirt_${code}${keeper ? "_1" : ""}-110.webp`) : null;
 
 /**
  * One manager's line-up as a share card in our colours: brand header, manager and points, the XI in
@@ -99,7 +99,7 @@ export async function LineupCard({ lineup, team, gw, open = false }: { lineup: M
     .sort((a, b) => a.pick.position - b.pick.position));
   const left = xi.filter((p) => p.mult > 0 && !p.done).length;
   const name = lineup.member.playerName || `#${lineup.member.fplEntryId}`;
-  const logo = proxied(team.logoUrl);
+  const logo = shotImg(team.logoUrl);
   const file = `${team.short}-${name}-gw${gw}.png`.replace(/[^\p{L}\p{N}.-]+/gu, "_");
   return (
     <details className="group overflow-hidden rounded-2xl border border-line/30 bg-panel" open={open}>
@@ -132,7 +132,7 @@ export async function LineupCard({ lineup, team, gw, open = false }: { lineup: M
             <div className="relative mx-3 mt-2.5 flex items-stretch overflow-hidden rounded-xl bg-black/35 ring-1 ring-white/10">
               <div className="flex min-w-0 flex-1 items-center gap-2.5 px-3 py-2">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                {logo ? <img src={logo} alt="" width={36} height={36} className="h-9 w-9 shrink-0 object-contain" /> : <Crest team={team} size={36} />}
+                {logo ? <img {...logo} alt="" width={36} height={36} className="h-9 w-9 shrink-0 object-contain" /> : <Crest team={team} size={36} />}
                 <div className="min-w-0 leading-tight">
                   <div dir="auto" className="truncate font-display text-xl font-extrabold uppercase tracking-wide">{name}</div>
                   <div dir="auto" className="truncate text-[11px] text-muted"><bdi>{lineup.member.entryName}</bdi> · {team.short}</div>
@@ -215,7 +215,7 @@ function Token({ p, t, bench = false }: { p: LineupPlayer; t: T; bench?: boolean
     <div className="flex w-[19%] max-w-[5.6rem] min-w-0 flex-col items-center">
       <div className="relative">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        {kit ? <img src={kit} alt={p.club} width={56} height={56} className={`h-11 w-11 object-contain drop-shadow-[0_3px_4px_rgba(0,0,0,0.5)] sm:h-14 sm:w-14 ${waiting ? "opacity-75" : ""}`} />
+        {kit ? <img {...kit} alt={p.club} width={56} height={56} className={`h-11 w-11 object-contain drop-shadow-[0_3px_4px_rgba(0,0,0,0.5)] sm:h-14 sm:w-14 ${waiting ? "opacity-75" : ""}`} />
           : <span className="grid h-11 w-11 place-items-center rounded-full bg-white/10 text-[10px] font-bold sm:h-14 sm:w-14">{p.club}</span>}
         {p.armband && (
           <span className="absolute -start-1.5 top-0">

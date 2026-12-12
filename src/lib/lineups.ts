@@ -1,12 +1,40 @@
 import "server-only";
 import type { Member } from "@/db/schema";
 import { buildLiveContext, getBootstrap, resolveLineup, type FplPick, type LineupSlot, type LiveContext } from "./fpl";
+import { and, eq } from "drizzle-orm";
+import { db, schema } from "@/db";
+import { forget, memo } from "./cache";
 import { picksFor } from "./sync";
 import type { World } from "./world";
 
 /** `teamCode` is the Premier League club code, for its badge. */
 export type LineupPlayer = LineupSlot & { name: string; club: string; teamCode: number | null };
 export type ManagerLineup = { member: Member; chip: string | null; players: LineupPlayer[] };
+
+type Picks = { picks: FplPick[]; chip: string | null };
+
+/**
+ * Every saved squad of a gameweek, read once and parsed once for all match and live pages
+ * (a squad doesn't change after the deadline). Squads not saved yet are fetched from FPL, saved,
+ * and the gameweek re-read.
+ */
+async function squads(seasonId: number, entryIds: number[], gw: number): Promise<Map<number, Picks>> {
+  const key = `picks:${seasonId}:${gw}`;
+  const load = () => memo(key, async () => {
+    const rows = await db.select().from(schema.entryPicks).where(and(eq(schema.entryPicks.seasonId, seasonId), eq(schema.entryPicks.gameweek, gw)));
+    return new Map(rows.map((r) => [r.fplEntryId, { picks: JSON.parse(r.picksJson) as FplPick[], chip: r.chip }]));
+  });
+  let all = await load();
+  // Ask FPL at most every 10 minutes for a squad it didn't have (e.g. a manager with no team that week).
+  const missing = entryIds.filter((id) => !all.has(id) && Date.now() - (asked.get(`${gw}:${id}`) ?? 0) > 10 * 60_000);
+  if (missing.length) {
+    for (const id of missing) asked.set(`${gw}:${id}`, Date.now());
+    const fetched = await picksFor(missing, gw);
+    if (fetched.size) { forget(key); all = await load(); }
+  }
+  return all;
+}
+const asked = new Map<string, number>();
 
 /** Player stats per gameweek, shared by every match page; a live gameweek is re-read every minute. */
 const ctxCache = new Map<number, { at: number; ttl: number; ctx: Promise<LiveContext> }>();
@@ -27,7 +55,7 @@ export async function lineupsFor(w: World, members: Member[], gw: number, opts: 
   if (!w.season.isCurrent || !members.length) return null;
   try {
     const [picks, ctx, boot] = await Promise.all([
-      picksFor(members.map((m) => m.fplEntryId), gw),
+      squads(w.season.id, members.map((m) => m.fplEntryId), gw),
       liveContext(gw, opts.live),
       getBootstrap(),
     ]);
@@ -37,7 +65,7 @@ export async function lineupsFor(w: World, members: Member[], gw: number, opts: 
     return members.flatMap((m) => {
       const p = picks.get(m.fplEntryId);
       if (!p) return [];
-      const slots = resolveLineup(JSON.parse(p.picksJson) as FplPick[], p.chip, ctx, opts.stripChips || !!opts.stripFor?.has(m.fplEntryId));
+      const slots = resolveLineup(p.picks, p.chip, ctx, opts.stripChips || !!opts.stripFor?.has(m.fplEntryId));
       return [{
         member: m,
         chip: p.chip,

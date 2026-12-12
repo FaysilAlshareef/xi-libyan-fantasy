@@ -15,10 +15,21 @@ export function LineupShot({ fileName, children }: { fileName: string; children:
     try {
       const { toPng } = await import("html-to-image");
       const bg = getComputedStyle(document.body).backgroundColor;
-      // Show the parts meant only for the picture (like the card's own header) while it is taken.
-      ref.current.classList.add("shot-capture");
-      const url = await toPng(ref.current, { pixelRatio: 2, backgroundColor: bg, includeQueryParams: true })
-        .finally(() => ref.current?.classList.remove("shot-capture"));
+      const root = ref.current;
+      // Images from FPL's servers are swapped for our copies while the picture is taken (their
+      // servers don't let other sites read images), and parts meant only for the picture are shown.
+      const swapped = [...root.querySelectorAll<HTMLImageElement>("img[data-shot]")].map((img) => ({ img, src: img.src }));
+      await Promise.all(swapped.map(({ img }) => new Promise<void>((done) => {
+        img.addEventListener("load", () => done(), { once: true });
+        img.addEventListener("error", () => done(), { once: true });
+        img.src = img.dataset.shot!;
+      })));
+      root.classList.add("shot-capture");
+      const url = await toPng(root, { pixelRatio: 2, backgroundColor: bg, includeQueryParams: true })
+        .finally(() => {
+          root.classList.remove("shot-capture");
+          for (const { img, src } of swapped) img.src = src;
+        });
       const file = new File([await (await fetch(url)).blob()], fileName, { type: "image/png" });
       if (navigator.canShare?.({ files: [file] })) {
         await navigator.share({ files: [file] }).catch(() => {});

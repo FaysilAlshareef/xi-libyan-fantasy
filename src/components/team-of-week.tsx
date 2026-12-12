@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { nm, type TKey } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n-server";
-import { proxied } from "@/lib/img";
+import { shotImg } from "@/lib/img";
 import { gameweekLeaders, groupManagersOfWeek, liveInfo, type Leader } from "@/lib/view";
 import type { World } from "@/lib/world";
 import { LineupShot } from "./lineup-shot";
@@ -48,12 +48,12 @@ export async function TeamOfWeek({ w, gw, competitionId }: { w: World; gw: numbe
 }
 
 function Tile({ m, rank, t }: { m: Leader; rank: number; t: Awaited<ReturnType<typeof getI18n>>["t"] }) {
-  const logo = proxied(m.team.logoUrl);
+  const logo = shotImg(m.team.logoUrl);
   return (
     <Link href={`/players/${m.member.fplEntryId}`} className="flex w-[30%] max-w-[9rem] min-w-0 flex-col items-center">
       <div className="relative">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        {logo ? <img src={logo} alt="" width={44} height={44} className="h-11 w-11 object-contain drop-shadow-[0_2px_3px_rgba(0,0,0,0.6)]" /> : <Crest team={m.team} size={44} />}
+        {logo ? <img {...logo} alt="" width={44} height={44} className="h-11 w-11 object-contain drop-shadow-[0_2px_3px_rgba(0,0,0,0.6)]" /> : <Crest team={m.team} size={44} />}
         <span className={`absolute -start-3 -top-1 grid h-5 min-w-5 place-items-center rounded-full px-1 font-display text-xs font-extrabold ring-1 ring-black/40 ${rank === 1 ? "bg-gold text-black" : "bg-white/90 text-black"}`}>{rank}</span>
         {m.chip && <span className="absolute -end-3 -top-1 rounded-full bg-neon px-1 text-[9px] font-extrabold text-black">{t(`chipShort.${m.chip}` as TKey)}</span>}
       </div>
