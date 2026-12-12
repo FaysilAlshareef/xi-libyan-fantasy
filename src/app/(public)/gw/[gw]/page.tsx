@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { TeamOfWeek } from "@/components/team-of-week";
 import { notFound } from "next/navigation";
 import { GroupManagersCard } from "@/components/managers";
 import { MatchTable } from "@/components/match-table";
@@ -37,6 +38,8 @@ export default async function GameweekPage({ params }: PageProps<"/gw/[gw]">) {
   });
   sections.sort((a, b) => a.comp.sort - b.comp.sort || a.comp.id - b.comp.id || a.stage.sort - b.stage.sort);
   const leaders = rounds.length ? await gameweekLeaders(w, gw) : null;
+  // Each league gets its own team of the week once the gameweek has started.
+  const leagueIds = [...new Set(sections.filter((x) => x.comp.kind === "league" && x.stage.type === "groups" && x.fx.some((f) => f.status !== "scheduled")).map((x) => x.comp.id))];
   const groupManagers = leaders ? groupManagersOfWeek(w, gw, leaders.managers) : [];
 
   return (
@@ -48,6 +51,14 @@ export default async function GameweekPage({ params }: PageProps<"/gw/[gw]">) {
         {next ? <Link className="text-neon hover:underline" href={`/gw/${next}`}>{t("c.next", { label: t("c.gw", { n: next }) })}</Link> : <span />}
       </div>
       {sections.length === 0 && <Empty>{t("gw.noMatches")}</Empty>}
+      {leagueIds.length > 0 && (
+        <section className="flex flex-col gap-4">
+          <Heading title={t("totw.heading")} />
+          <div className={`grid gap-6 ${leagueIds.length > 1 ? "lg:grid-cols-2" : ""}`}>
+            {leagueIds.map((id) => <TeamOfWeek key={id} w={w} gw={gw} competitionId={id} />)}
+          </div>
+        </section>
+      )}
       {sections.map((s) => (
         <section key={s.key} className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-center gap-3">

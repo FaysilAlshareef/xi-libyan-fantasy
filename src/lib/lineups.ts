@@ -4,7 +4,8 @@ import { buildLiveContext, getBootstrap, resolveLineup, type FplPick, type Lineu
 import { picksFor } from "./sync";
 import type { World } from "./world";
 
-export type LineupPlayer = LineupSlot & { name: string; club: string };
+/** `teamCode` is the Premier League club code, for its badge. */
+export type LineupPlayer = LineupSlot & { name: string; club: string; teamCode: number | null };
 export type ManagerLineup = { member: Member; chip: string | null; players: LineupPlayer[] };
 
 /** Player stats per gameweek, shared by every match page; a live gameweek is re-read every minute. */
@@ -22,7 +23,7 @@ function liveContext(gw: number, live: boolean): Promise<LiveContext> {
  * Each manager's squad for a gameweek with auto-subs and the armband resolved like the scores are.
  * FPL only serves the season being played, so archived seasons return null, as does any FPL failure.
  */
-export async function lineupsFor(w: World, members: Member[], gw: number, opts: { stripChips: boolean; live: boolean }): Promise<ManagerLineup[] | null> {
+export async function lineupsFor(w: World, members: Member[], gw: number, opts: { stripChips: boolean; live: boolean; stripFor?: Set<number> }): Promise<ManagerLineup[] | null> {
   if (!w.season.isCurrent || !members.length) return null;
   try {
     const [picks, ctx, boot] = await Promise.all([
@@ -32,16 +33,17 @@ export async function lineupsFor(w: World, members: Member[], gw: number, opts: 
     ]);
     const element = new Map(boot.elements.map((e) => [e.id, e]));
     const club = new Map(boot.teams.map((t) => [t.id, t.short_name]));
+    const code = new Map(boot.teams.map((t) => [t.id, t.code]));
     return members.flatMap((m) => {
       const p = picks.get(m.fplEntryId);
       if (!p) return [];
-      const slots = resolveLineup(JSON.parse(p.picksJson) as FplPick[], p.chip, ctx, opts.stripChips);
+      const slots = resolveLineup(JSON.parse(p.picksJson) as FplPick[], p.chip, ctx, opts.stripChips || !!opts.stripFor?.has(m.fplEntryId));
       return [{
         member: m,
         chip: p.chip,
         players: slots.map((s) => {
           const e = element.get(s.pick.element);
-          return { ...s, name: e?.web_name ?? `#${s.pick.element}`, club: (e && club.get(e.team)) ?? "" };
+          return { ...s, name: e?.web_name ?? `#${s.pick.element}`, club: (e && club.get(e.team)) ?? "", teamCode: (e && code.get(e.team)) ?? null };
         }),
       }];
     });

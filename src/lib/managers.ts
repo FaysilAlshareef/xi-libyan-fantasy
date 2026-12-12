@@ -1,5 +1,6 @@
 import "server-only";
 import type { Member, Team } from "@/db/schema";
+import { countedPoints, inheritedChips } from "./chips";
 import { seasonEntryRows } from "./view";
 import { fixtureSide, type World } from "./world";
 
@@ -41,6 +42,7 @@ export async function competitionManagerTotals(w: World, competitionId: number):
 
   const rows = await seasonEntryRows(w.season.id);
   const entries = new Map(rows.map((e) => [`${e.fplEntryId}:${e.gameweek}`, e]));
+  const inherited = inheritedChips(w, rows);
 
   return [...played.values()]
     .filter(({ member: m }) => !w.teamById.get(m.teamId)?.removed)
@@ -50,7 +52,7 @@ export async function competitionManagerTotals(w: World, competitionId: number):
       for (const [gw, countChips] of played) {
         const e = entries.get(`${m.fplEntryId}:${gw}`);
         if (!e) continue;
-        const net = (countChips ? e.points : (e.noChipPoints ?? e.points)) - e.transferCost;
+        const net = countedPoints(e, countChips, inherited) - e.transferCost;
         gws++;
         total += net;
         hits += e.transferCost;

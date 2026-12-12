@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { RaceView } from "@/components/race";
+import { TeamOfWeek } from "@/components/team-of-week";
 import { notFound } from "next/navigation";
 import { ManagerTotalsTable } from "@/components/manager-totals";
 import { GroupManagersCard } from "@/components/managers";
@@ -14,7 +16,7 @@ import { lbl, nm, type Locale, type T, type TKey } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n-server";
 import { zonesOf, type World } from "@/lib/world";
 
-type View = "standings" | "week" | "managers";
+type View = "standings" | "week" | "race" | "managers";
 type Query = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
@@ -40,10 +42,13 @@ export default async function CompetitionPage({ params, searchParams }: PageProp
   const stage = stages.find((s) => String(s.id) === sp.stage) ?? started.at(-1) ?? stages[0];
   const live = liveInfo(w, await currentGameweek(w));
   const requested = one(sp.view);
-  const view: View = requested === "managers" ? "managers" : requested === "week" && stage?.type === "groups" ? "week" : "standings";
+  const view: View = requested === "managers" ? "managers" : (requested === "week" || requested === "race") && stage?.type === "groups" ? requested : "standings";
   const views: { v: View; label: string; href: string }[] = [
     { v: "standings", label: stage?.type === "knockout" ? t("cv.knockout") : t("cv.standings"), href: compHref(comp.slug, { stage: stage?.id }) },
-    ...(stage?.type === "groups" ? [{ v: "week" as const, label: t("cv.week"), href: compHref(comp.slug, { stage: stage.id, view: "week" }) }] : []),
+    ...(stage?.type === "groups" ? [
+      { v: "week" as const, label: t("cv.week"), href: compHref(comp.slug, { stage: stage.id, view: "week" }) },
+      { v: "race" as const, label: t("cv.race"), href: compHref(comp.slug, { stage: stage.id, view: "race" }) },
+    ] : []),
     { v: "managers", label: t("cv.managers"), href: compHref(comp.slug, { stage: stage?.id, view: "managers" }) },
   ];
 
@@ -56,7 +61,7 @@ export default async function CompetitionPage({ params, searchParams }: PageProp
           {stages.map((s) => (
             <Link
               key={s.id}
-              href={compHref(comp.slug, { stage: s.id, view: view === "week" && s.type === "groups" ? "week" : undefined })}
+              href={compHref(comp.slug, { stage: s.id, view: (view === "week" || view === "race") && s.type === "groups" ? view : undefined })}
               scroll={false}
               aria-current={s.id === stage?.id ? "true" : undefined}
               className={`rounded-full border px-4 py-1.5 font-display text-lg font-bold uppercase tracking-wide ${s.id === stage?.id ? "border-neon bg-neon/15 text-neon" : "border-line/40 text-muted hover:text-text"}`}
@@ -86,6 +91,7 @@ export default async function CompetitionPage({ params, searchParams }: PageProp
       {view === "standings" && stage?.type === "groups" && <GroupStage w={w} stageId={stage.id} slug={comp.slug} roundParam={one(sp.round)} t={t} locale={locale} />}
       {view === "standings" && stage?.type === "knockout" && <KnockoutStage w={w} stageId={stage.id} t={t} locale={locale} />}
       {view === "week" && stage && <WeekView w={w} stageId={stage.id} slug={comp.slug} sp={sp} t={t} locale={locale} />}
+      {view === "race" && stage && <RaceView w={w} stageId={stage.id} t={t} locale={locale} />}
       {view === "managers" && stage && <ManagersView w={w} competitionId={comp.id} slug={comp.slug} stageId={stage.id} sp={sp} t={t} locale={locale} />}
     </div>
   );
@@ -212,6 +218,7 @@ async function WeekView({ w, stageId, slug, sp, t, locale }: { w: World; stageId
       <div className="flex flex-col gap-4">
         <RoundChips w={w} stageId={stageId} active={round.id} href={(id) => href({ round: id })} t={t} locale={locale} />
         <Heading title={lbl(locale, round)} tags={[t("c.gwLong", { n: round.gameweek })]} />
+        {isPlayed && <TeamOfWeek w={w} gw={round.gameweek} competitionId={stage.competitionId} />}
         <div className="flex justify-center">
           <div className="inline-flex rounded-lg border border-line/40 p-0.5 text-sm">
             {(["points", "after"] as const).map((k) => (

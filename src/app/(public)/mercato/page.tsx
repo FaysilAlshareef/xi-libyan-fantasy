@@ -36,6 +36,12 @@ export default async function MercatoPage() {
             {open.fullSquad && <li className="tag text-sm">{t("mk.rule.fullSquad", { n: SQUAD_SIZE })}</li>}
             {open.maxSignings !== null && <li className="tag text-sm">{t("mk.rule.max", { n: open.maxSignings })}</li>}
             {open.cupTied && <li className="tag text-sm">{t("mk.rule.cupTied")}</li>}
+            <li className="tag text-sm">{t("mk.rule.gw1")}</li>
+            <li className="tag text-sm">{t("mk.rule.chips")}</li>
+          </ul>
+          <ul className="list-disc space-y-1 ps-5 text-sm text-muted">
+            <li>{t("mk.gw1Note")}</li>
+            <li>{t("mk.chipsNote")}</li>
           </ul>
           {next && <p className="text-sm text-muted">{t("mk.nextDeadline", { n: next.gw, at: fmtDate(locale, next.at, { dateStyle: "medium", timeStyle: "short" }) })}</p>}
           <p className="text-xs text-muted">{t("mk.historyNote")}</p>

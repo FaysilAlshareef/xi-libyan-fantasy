@@ -1,0 +1,9 @@
+import { appIcon } from "@/lib/app-icon";
+
+/** PNG app icons for the web app manifest: /icons/192 and /icons/512. */
+export async function GET(_req: Request, { params }: { params: Promise<{ size: string }> }) {
+  const size = (await params).size === "512" ? 512 : 192;
+  const res = appIcon(size);
+  res.headers.set("Cache-Control", "public, max-age=604800");
+  return res;
+}

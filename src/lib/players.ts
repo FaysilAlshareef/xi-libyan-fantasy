@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Fixture, FplProfile, Member, Team } from "@/db/schema";
 import { memo } from "./cache";
+import { countedPoints, inheritedChips } from "./chips";
 import { seasonEntryRows } from "./view";
 import { fixtureCompetition, fixtureSide, type World } from "./world";
 
@@ -181,7 +182,9 @@ export type Appearance = {
 
 /** Matches the manager played in this season: frozen line-ups for finished ones, current squads for live ones. */
 export async function playerAppearances(w: World, fplEntryId: number): Promise<Appearance[]> {
-  const rows = (await seasonEntryRows(w.season.id)).filter((r) => r.fplEntryId === fplEntryId);
+  const all = await seasonEntryRows(w.season.id);
+  const inherited = inheritedChips(w, all);
+  const rows = all.filter((r) => r.fplEntryId === fplEntryId);
   const byGw = new Map(rows.map((r) => [r.gameweek, r]));
   const out: Appearance[] = [];
   for (const f of w.fixtures) {
@@ -196,7 +199,7 @@ export async function playerAppearances(w: World, fplEntryId: number): Promise<A
       const r = byGw.get(round.gameweek);
       out.push({
         f, gw: round.gameweek, competitionId: fixtureCompetition(w, f).id, teamId, oppId, mine, theirs,
-        points: r ? (stage.countChips ? r.points : (r.noChipPoints ?? r.points)) - r.transferCost : null,
+        points: r ? countedPoints(r, stage.countChips, inherited) - r.transferCost : null,
       });
     }
   }

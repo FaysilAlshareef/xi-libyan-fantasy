@@ -224,3 +224,45 @@ a.xi-card-wrap:hover { transform: translateY(-0.25em); filter: drop-shadow(0 0 1
 .xi-card-wrap:has([data-tier="icon"]) { --card-glow: rgba(232, 182, 76, 0.5); }
 .xi-card .edge-text { color: var(--edge); }
 .xi-card .edge-line { background: linear-gradient(90deg, transparent, var(--edge), transparent); }
+
+/* Line-up pitch: our navy with faint stripes, halfway line, centre circle and both boxes. */
+.xi-pitch {
+  position: relative;
+  min-height: 21rem;
+  overflow: hidden;
+  border: 1px solid rgba(120, 180, 255, 0.28);
+  border-radius: 0.9rem;
+  background:
+    repeating-linear-gradient(180deg, rgba(41, 182, 255, 0.07) 0 10%, transparent 10% 20%),
+    radial-gradient(ellipse at 50% 0%, rgba(41, 182, 255, 0.22), transparent 65%),
+    linear-gradient(180deg, #0c2b4d, #06182f);
+}
+.xi-pitch::before {
+  content: "";
+  position: absolute;
+  inset: 50% 0 auto;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+.xi-pitch::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 24%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 9999px;
+}
+.xi-pitch > :first-child::before,
+.xi-pitch > :last-child::after {
+  content: "";
+  position: absolute;
+  left: 22%;
+  right: 22%;
+  height: 3.6rem;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  pointer-events: none;
+}
+.xi-pitch > :first-child::before { top: -1rem; border-top: 0; }
+.xi-pitch > :last-child::after { bottom: -1rem; border-bottom: 0; }

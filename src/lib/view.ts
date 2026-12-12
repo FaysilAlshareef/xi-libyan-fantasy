@@ -4,6 +4,8 @@ import { db, schema } from "@/db";
 import type { Competition, Season } from "@/db/schema";
 import { cookies } from "next/headers";
 import { memo } from "./cache";
+import { FAV_COOKIE } from "./prefs";
+import { countedPoints, inheritedChips } from "./chips";
 import { getBootstrap } from "./fpl";
 import { SEASON_COOKIE, allSeasons, currentSeason } from "./season";
 import { ensureFresh } from "./sync";
@@ -15,6 +17,13 @@ type EntryRow = typeof schema.entryGameweeks.$inferSelect;
 export async function viewedSeasonId(): Promise<number | undefined> {
   const v = Number((await cookies()).get(SEASON_COOKIE)?.value);
   return Number.isInteger(v) && v > 0 ? v : undefined;
+}
+
+/** The visitor's favourite team, if he picked one that plays this season. */
+export async function favoriteTeamId(w: World): Promise<number | null> {
+  const v = Number((await cookies()).get(FAV_COOKIE)?.value);
+  if (!Number.isInteger(v) || !w.teamById.has(v)) return null;
+  return w.members.some((m) => m.teamId === v) || w.groupTeams.some((g) => g.teamId === v) ? v : null;
 }
 
 /** Load data for a public page, refreshing live scores first when they are stale. Read-only: shared between requests. */
@@ -73,13 +82,15 @@ export async function gameweekLeaders(w: World, gw: number, countChips = true) {
   const active = w.members.filter((m) => m.fromGw <= gw && (m.toGw === null || gw < m.toGw) && !w.teamById.get(m.teamId)?.removed);
   if (!active.length) return { managers: [], teams: [] };
   const ids = new Set(active.map((m) => m.fplEntryId));
-  const rows = (await seasonEntryRows(w.season.id)).filter((r) => r.gameweek === gw && ids.has(r.fplEntryId));
+  const all = await seasonEntryRows(w.season.id);
+  const inherited = inheritedChips(w, all);
+  const rows = all.filter((r) => r.gameweek === gw && ids.has(r.fplEntryId));
   const byEntry = new Map(rows.map((r) => [r.fplEntryId, r]));
   const managers = active
     .flatMap((m) => {
       const r = byEntry.get(m.fplEntryId);
       if (!r) return [];
-      const points = countChips ? r.points : (r.noChipPoints ?? r.points);
+      const points = countedPoints(r, countChips, inherited);
       return [{ member: m, team: w.teamById.get(m.teamId)!, net: points - r.transferCost, chip: r.chip, hit: r.transferCost }];
     })
     .sort((a, b) => b.net - a.net);

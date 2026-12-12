@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { fmtDate } from "@/lib/i18n";
+import { FAV_COOKIE } from "@/lib/prefs";
 import { useI18n } from "./i18n-client";
 
 type NavItem = { href: string; label: string };
@@ -186,4 +187,45 @@ export function ChipStrip({ active, className = "", children }: { active: string
     strip.scrollBy({ left: c.left + c.width / 2 - (s.left + s.width / 2), behavior: "smooth" });
   }, [active]);
   return <div ref={ref} className={className}>{children}</div>;
+}
+
+function setFavorite(teamId: number | null) {
+  document.cookie = teamId
+    ? `${FAV_COOKIE}=${teamId}; path=/; max-age=31536000; samesite=lax`
+    : `${FAV_COOKIE}=; path=/; max-age=0; samesite=lax`;
+}
+
+/** ★ Follow / Following toggle for a team. */
+export function FavoriteButton({ teamId, active, className = "" }: { teamId: number; active: boolean; className?: string }) {
+  const { t } = useI18n();
+  const router = useRouter();
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      title={t(active ? "fav.unfollowHelp" : "fav.followHelp")}
+      onClick={() => { setFavorite(active ? null : teamId); router.refresh(); }}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-bold transition ${active ? "border-gold/60 bg-gold/15 text-gold" : "border-line/50 text-muted hover:border-gold hover:text-gold"} ${className}`}
+    >
+      <span aria-hidden>{active ? "★" : "☆"}</span>
+      {t(active ? "fav.following" : "fav.follow")}
+    </button>
+  );
+}
+
+/** Team picker for visitors who haven't chosen a favourite yet. */
+export function FavoritePicker({ teams }: { teams: { id: number; label: string }[] }) {
+  const { t } = useI18n();
+  const router = useRouter();
+  return (
+    <select
+      aria-label={t("fav.pick")}
+      defaultValue=""
+      onChange={(e) => { const id = Number(e.target.value); if (id) { setFavorite(id); router.refresh(); } }}
+      className="input w-auto max-w-full"
+    >
+      <option value="" disabled>{t("fav.pick")}</option>
+      {teams.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+    </select>
+  );
 }

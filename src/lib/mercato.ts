@@ -8,6 +8,8 @@ import { syncFinal } from "./sync";
 
 /** Managers per team. */
 export const SQUAD_SIZE = 3;
+/** A signing from outside must have an FPL team that started in the season's first gameweek. */
+export const FIRST_GW = 1;
 
 export const activeAt = (m: Pick<Member, "fromGw" | "toGw">, gw: number) => m.fromGw <= gw && (m.toGw === null || gw < m.toGw);
 
@@ -73,13 +75,18 @@ export async function makeTransfers(ops: TransferInput[], c: Ctx): Promise<strin
 
   for (const op of ops) {
     if (op.kind === "sign") {
-      let playerName = "", entryName = "";
+      let e: Awaited<ReturnType<typeof getEntry>>;
       try {
-        const e = await getEntry(op.fplEntryId);
-        playerName = `${e.player_first_name} ${e.player_last_name}`.trim();
-        entryName = e.name;
-      } catch (e) {
-        if ((e as { status?: number }).status === 404) throw new Error(t("m.fplNotFound", { id: op.fplEntryId }));
+        e = await getEntry(op.fplEntryId);
+      } catch (err) {
+        if ((err as { status?: number }).status === 404) throw new Error(t("m.fplNotFound", { id: op.fplEntryId }));
+        throw new Error(t("mk.err.fplDown"));
+      }
+      const playerName = `${e.player_first_name} ${e.player_last_name}`.trim();
+      const entryName = e.name;
+      // Only a manager who has played since the first gameweek, not a team made mid-season.
+      if (e.started_event !== FIRST_GW) {
+        throw new Error(t("mk.err.lateStart", { name: playerName || op.fplEntryId, n: e.started_event ?? "?" }));
       }
       plans.push({ inTeam: op.toTeamId, entry: { id: op.fplEntryId, playerName, entryName } });
     } else {

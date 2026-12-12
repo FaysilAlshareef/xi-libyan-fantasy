@@ -1,9 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Crest, Empty, LiveBadge } from "@/components/ui";
 import { PointsChart } from "@/components/points-chart";
+import { ChipPlanner } from "@/components/chip-planner";
+import { FavoriteButton } from "@/components/public-client";
 import { TransferList } from "@/components/transfers";
-import { getPublicWorld, seasonEntryRows, sortMembers } from "@/lib/view";
+import { Crest, Empty, LiveBadge } from "@/components/ui";
+import { countedPoints, inheritedChips } from "@/lib/chips";
+import { currentGameweek, favoriteTeamId, nextDeadline, getPublicWorld, seasonEntryRows, sortMembers } from "@/lib/view";
 import { memberActive } from "@/lib/engine";
 import { lbl, nm, type TKey } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n-server";
@@ -22,7 +25,14 @@ export default async function TeamPage({ params }: PageProps<"/teams/[id]">) {
   const members = sortMembers(w.members.filter((m) => m.teamId === id));
   const entryIds = members.map((m) => m.fplEntryId);
   const idSet = new Set(entryIds);
-  const rows = (await seasonEntryRows(w.season.id)).filter((r) => idSet.has(r.fplEntryId));
+  const [allRows, fav, next, fplGw] = await Promise.all([seasonEntryRows(w.season.id), favoriteTeamId(w), nextDeadline(), currentGameweek(w)]);
+  // Chips are planned for the next deadline (its half of the season) in the season being played.
+  const chipGw = w.season.isCurrent ? (next?.gw ?? fplGw) : null;
+  const active = chipGw ? members.filter((m) => memberActive(m, chipGw)) : [];
+  // A chip his place already used this half doesn't count for the team.
+  const inherited = inheritedChips(w, allRows);
+  const pts = (r: (typeof allRows)[number]) => countedPoints(r, true, inherited) - r.transferCost;
+  const rows = allRows.filter((r) => idSet.has(r.fplEntryId));
   const byKey = new Map(rows.map((r) => [`${r.fplEntryId}:${r.gameweek}`, r]));
   const gws = [...new Set(rows.map((r) => r.gameweek))].sort((a, b) => b - a);
 
@@ -30,7 +40,7 @@ export default async function TeamPage({ params }: PageProps<"/teams/[id]">) {
     let value = 0, live = false;
     for (const m of members) {
       const r = byKey.get(`${m.fplEntryId}:${gw}`);
-      if (r && memberActive(m, gw)) { value += r.points - r.transferCost; live ||= !r.isFinal; }
+      if (r && memberActive(m, gw)) { value += pts(r); live ||= !r.isFinal; }
     }
     return { gw, value, live };
   });
@@ -57,6 +67,7 @@ export default async function TeamPage({ params }: PageProps<"/teams/[id]">) {
         <div className="text-center sm:text-start">
           <div className="chrome text-5xl">{team.short}</div>
           <div className="text-lg text-muted">{nm(locale, team)}</div>
+          {!team.removed && <FavoriteButton teamId={team.id} active={fav === team.id} className="mt-2" />}
           {team.removed && <div className="mt-1 text-sm text-danger">{t("team.removed")}{team.removedReason ? ` — ${team.removedReason}` : ""}</div>}
         </div>
         <div className="flex gap-6 sm:ms-auto font-display">
@@ -75,7 +86,7 @@ export default async function TeamPage({ params }: PageProps<"/teams/[id]">) {
           {members.map((m) => {
             const season = gws.reduce((sum, gw) => {
               const r = byKey.get(`${m.fplEntryId}:${gw}`);
-              return r && memberActive(m, gw) ? sum + r.points - r.transferCost : sum;
+              return r && memberActive(m, gw) ? sum + pts(r) : sum;
             }, 0);
             const latest = latestGw ? byKey.get(`${m.fplEntryId}:${latestGw}`) : undefined;
             return (
@@ -89,7 +100,7 @@ export default async function TeamPage({ params }: PageProps<"/teams/[id]">) {
                 <div className="mt-1 grid grid-cols-2 gap-2 border-t border-line/15 pt-2">
                   <div>
                     <div className="text-[10px] uppercase tracking-widest text-muted">{t("c.gw", { n: latestGw ?? "–" })}</div>
-                    <div className="font-display text-2xl font-bold tabular-nums">{latest ? latest.points - latest.transferCost : "–"}</div>
+                    <div className="font-display text-2xl font-bold tabular-nums">{latest ? pts(latest) : "–"}</div>
                   </div>
                   <div>
                     <div className="text-[10px] uppercase tracking-widest text-muted">{t("team.season")}</div>
@@ -104,6 +115,8 @@ export default async function TeamPage({ params }: PageProps<"/teams/[id]">) {
           })}
         </div>
       </section>
+
+      {chipGw && active.length > 0 && <ChipPlanner w={w} members={active} rows={allRows} gw={chipGw} />}
 
       {moves.length > 0 && (
         <section className="flex flex-col gap-3">
@@ -167,14 +180,19 @@ export default async function TeamPage({ params }: PageProps<"/teams/[id]">) {
                       {members.map((m) => {
                         const r = byKey.get(`${m.fplEntryId}:${gw}`);
                         const active = memberActive(m, gw);
-                        if (r && active) total += r.points - r.transferCost;
+                        if (r && active) total += pts(r);
+                        const lost = !!r && inherited.has(`${r.fplEntryId}:${r.gameweek}`);
                         return (
                           <td key={m.id} className={`px-3 py-2 tabular-nums ${active ? "" : "opacity-30"}`}>
                             {r ? (
                               <span>
-                                {r.points - r.transferCost}
+                                {pts(r)}
                                 {r.transferCost > 0 && <span className="ms-1 text-xs text-danger">(-{r.transferCost})</span>}
-                                {r.chip && <span className="ms-1 rounded bg-neon/20 px-1 text-[10px] text-neon">{t(`chipShort.${r.chip}` as TKey)}</span>}
+                                {r.chip && (
+                                  <span className={`ms-1 rounded px-1 text-[10px] ${lost ? "bg-amber/15 text-amber line-through" : "bg-neon/20 text-neon"}`} title={lost ? t("match.chipUsedBefore", { n: r.points - r.transferCost }) : undefined}>
+                                    {t(`chipShort.${r.chip}` as TKey)}
+                                  </span>
+                                )}
                                 {!r.isFinal && <span className="ms-1 text-[10px] text-danger">{t("c.live")}</span>}
                               </span>
                             ) : "–"}

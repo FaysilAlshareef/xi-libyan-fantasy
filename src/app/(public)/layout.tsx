@@ -1,15 +1,17 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { BrandMark } from "@/components/ui";
+import { DeadlineBar } from "@/components/deadline-bar";
 import { NavLinks, NavProgress } from "@/components/public-client";
+import { InstallApp } from "@/components/pwa";
 import { LangSwitch, SeasonSwitch } from "@/components/i18n-client";
-import { navData, viewedSeasonId } from "@/lib/view";
+import { navData, nextDeadline, viewedSeasonId } from "@/lib/view";
 import { nm } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n-server";
 
 export default async function PublicLayout({ children }: LayoutProps<"/">) {
   const { t, locale } = await getI18n();
-  const [{ seasons, current, competitions }, viewedId] = await Promise.all([navData(), viewedSeasonId()]);
+  const [{ seasons, current, competitions }, viewedId, deadline] = await Promise.all([navData(), viewedSeasonId(), nextDeadline()]);
   const viewing = seasons.find((s) => s.id === viewedId) ?? current;
   const comps = competitions.filter((c) => c.seasonId === viewing.id);
   comps.sort((a, b) => a.sort - b.sort || a.id - b.id);
@@ -24,6 +26,7 @@ export default async function PublicLayout({ children }: LayoutProps<"/">) {
           </Link>
           <NavLinks
             items={[
+              { href: "/live", label: t("nav.live") },
               { href: "/gameweeks", label: t("nav.gameweeks") },
               ...comps.map((c) => ({ href: `/c/${c.slug}`, label: nm(locale, c) })),
               { href: "/teams", label: t("nav.teams") },
@@ -38,6 +41,7 @@ export default async function PublicLayout({ children }: LayoutProps<"/">) {
         <Suspense fallback={null}>
           <NavProgress />
         </Suspense>
+        {viewing.isCurrent && deadline && <DeadlineBar gw={deadline.gw} at={deadline.at.toISOString()} />}
       </header>
       {!viewing.isCurrent && (
         <div className="border-b border-amber/30 bg-amber/10 px-4 py-2 text-center text-sm text-amber">
@@ -45,9 +49,13 @@ export default async function PublicLayout({ children }: LayoutProps<"/">) {
         </div>
       )}
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">{children}</main>
-      <footer className="border-t border-line/30 py-6 text-center text-xs text-muted">
-        XI Libyan Fantasy · {t("brand.tagline")} · {t("brand.est")} ·{" "}
-        <Link href="/admin" className="hover:text-neon">{t("nav.admin")}</Link>
+      <footer className="flex flex-col items-center gap-3 border-t border-line/30 py-6 text-center text-xs text-muted">
+        <InstallApp />
+        <div>
+          XI Libyan Fantasy · {t("brand.tagline")} · {t("brand.est")} ·{" "}
+          <a href="/deadlines.ics" className="hover:text-neon">{t("dl.calendarShort")}</a> ·{" "}
+          <Link href="/admin" className="hover:text-neon">{t("nav.admin")}</Link>
+        </div>
       </footer>
     </div>
   );

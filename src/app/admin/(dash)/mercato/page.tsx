@@ -166,7 +166,10 @@ function rules(w: TransferWindow, t: T) {
     w.fullSquad ? t("mk.rule.fullSquad", { n: SQUAD_SIZE }) : null,
     w.maxSignings !== null ? t("mk.rule.max", { n: w.maxSignings }) : null,
     w.cupTied ? t("mk.rule.cupTied") : null,
-  ].filter((x): x is string => !!x).concat(!w.fullSquad && w.maxSignings === null && !w.cupTied ? [t("mk.rule.none")] : []);
+    // Always on, whatever the window says.
+    t("mk.rule.gw1"),
+    t("mk.rule.chips"),
+  ].filter((x): x is string => !!x);
 }
 
 function TransferCard({ title, help, kind, gw, min, t, danger, children }: {

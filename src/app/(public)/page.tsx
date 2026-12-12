@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { LiveRefresh } from "@/components/public-client";
+import { GameweekMatches, MyTeamPanel } from "@/components/home-matches";
 import { GroupManagersCard } from "@/components/managers";
 import { BrandMark, Crest, Empty, LiveBadge } from "@/components/ui";
 import {
-  currentGameweek, fixturesInGameweek, gameweekLeaders, getPublicWorld, groupManagersOfWeek, liveInfo, nextDeadline, scheduledGameweeks,
+  currentGameweek, favoriteTeamId, fixturesInGameweek, gameweekLeaders, getPublicWorld, groupManagersOfWeek, liveInfo, nextDeadline, scheduledGameweeks,
 } from "@/lib/view";
 import { fmtDate, nm, type TKey } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n-server";
@@ -20,7 +21,7 @@ export default async function Home() {
   const statGw = fplGw ?? matchGw;
   const fx = matchGw ? fixturesInGameweek(w, matchGw) : [];
   const { live, syncedAt } = liveInfo(w, statGw);
-  const [leaders, deadline] = await Promise.all([statGw ? gameweekLeaders(w, statGw) : null, nextDeadline()]);
+  const [leaders, deadline, fav] = await Promise.all([statGw ? gameweekLeaders(w, statGw) : null, nextDeadline(), favoriteTeamId(w)]);
 
   const biggestWin = fx
     .filter((f) => f.homeScore !== null && f.awayScore !== null && f.homeScore !== f.awayScore)
@@ -61,6 +62,8 @@ export default async function Home() {
 
       <LiveRefresh live={live} syncedAt={syncedAt} />
 
+      <MyTeamPanel w={w} gw={matchGw} fav={fav} />
+
       {statGw && (topTeam || topManager) && (
         <section className="grid gap-3 sm:grid-cols-3">
           {topTeam && (
@@ -92,40 +95,13 @@ export default async function Home() {
 
       <section className="flex flex-col gap-4">
         <SectionTitle title={matchGw ? t("home.matchesTitle", { n: matchGw }) : t("home.matches")} href={matchGw ? `/gw/${matchGw}` : undefined} link={t("c.next", { label: t("c.allResults") })} />
-        {fx.length === 0 ? (
+        {fx.length === 0 || !matchGw ? (
           <Empty>
             <div className="font-display text-xl text-text">{t("home.noFixturesTitle")}</div>
             <p className="mt-1 text-sm">{t("home.noFixturesBody")}</p>
           </Empty>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {fx.map((f) => {
-              const round = w.roundById.get(f.roundId)!;
-              const stage = w.stageById.get(round.stageId)!;
-              const comp = w.compById.get(stage.competitionId)!;
-              const group = f.groupId ? w.groupById.get(f.groupId) : null;
-              const sides = [
-                { t: f.homeTeamId ? w.teamById.get(f.homeTeamId) : null, s: f.homeScore, won: f.homeScore !== null && f.awayScore !== null && f.homeScore > f.awayScore },
-                { t: f.awayTeamId ? w.teamById.get(f.awayTeamId) : null, s: f.awayScore, won: f.homeScore !== null && f.awayScore !== null && f.awayScore > f.homeScore },
-              ];
-              return (
-                <Link key={f.id} href={`/match/${f.id}`} className="card group p-3 transition hover:border-neon/60 hover:shadow-[0_0_18px_rgba(41,182,255,0.18)]">
-                  <div className="mb-2 flex items-center justify-between gap-2 text-[11px] uppercase tracking-wider text-muted">
-                    <span className="truncate">{nm(locale, comp)} · {group ? nm(locale, group) : nm(locale, stage)}</span>
-                    {f.status === "live" ? <LiveBadge /> : f.status === "final" ? <span className="text-green">{t("c.ft")}</span> : null}
-                  </div>
-                  {sides.map(({ t: team, s, won }, k) => (
-                    <div key={k} className="flex items-center gap-2 py-0.5">
-                      <Crest team={team} size={24} />
-                      <span className={`flex-1 font-display text-xl font-bold ${won ? "text-win" : ""}`}>{team?.short ?? t("c.tbd")}</span>
-                      <span className={`font-display text-xl font-bold tabular-nums ${won ? "text-win" : ""}`}>{s ?? "–"}</span>
-                    </div>
-                  ))}
-                  <div className="mt-1 text-end text-[11px] text-muted opacity-0 transition group-hover:opacity-100">{t("c.next", { label: t("c.details") })}</div>
-                </Link>
-              );
-            })}
-          </div>
+          <GameweekMatches w={w} gw={matchGw} fav={fav} />
         )}
       </section>
 

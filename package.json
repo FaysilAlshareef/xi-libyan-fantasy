@@ -17,6 +17,7 @@
   "dependencies": {
     "@libsql/client": "^0.18.0",
     "drizzle-orm": "^0.45.4",
+    "html-to-image": "^1.11.13",
     "next": "16.4.6",
     "react": "19.3.0",
     "react-dom": "19.3.0",

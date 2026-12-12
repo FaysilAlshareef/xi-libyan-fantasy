@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter, Barlow_Condensed, Cairo } from "next/font/google";
 import { I18nProvider } from "@/components/i18n-client";
 import { getI18n } from "@/lib/i18n-server";
@@ -12,11 +12,14 @@ const cairo = Cairo({ variable: "--font-cairo", subsets: ["arabic", "latin"], we
 
 export const dynamic = "force-dynamic";
 
+export const viewport: Viewport = { themeColor: "#040a18" };
+
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getI18n();
   return {
     title: { default: "XI Libyan Fantasy", template: "%s · XI Libyan Fantasy" },
     description: t("brand.tagline"),
+    appleWebApp: { capable: true, title: "XI Fantasy", statusBarStyle: "black-translucent" },
   };
 }
 

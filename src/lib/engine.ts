@@ -2,6 +2,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Fixture, Member } from "@/db/schema";
 import { dataChanged } from "./cache";
+import { countedPoints, inheritedChips } from "./chips";
 import { fixtureSide, loadWorld, noteCupApp, resolveSource, type World } from "./world";
 
 type EntryRow = typeof schema.entryGameweeks.$inferSelect;
@@ -20,13 +21,13 @@ export function teamScore(
   gw: number,
   countChips: boolean,
   competitionId: number,
+  inherited: Map<string, unknown>,
 ): number {
   let total = 0;
   for (const m of side) {
     const e = entries.get(`${m.fplEntryId}:${gw}`);
     if (!e) continue;
-    const pts = countChips ? e.points : (e.noChipPoints ?? e.points);
-    total += pts - e.transferCost;
+    total += countedPoints(e, countChips, inherited) - e.transferCost;
   }
   for (const p of w.penalties) {
     if (p.kind === "score" && p.teamId === teamId && p.gameweek === gw && (p.competitionId === null || p.competitionId === competitionId)) {
@@ -51,6 +52,7 @@ export async function recomputeAll(seasonId?: number): Promise<{ fixtures: numbe
   const w = await loadWorld(seasonId);
   const entryRows = await db.select().from(schema.entryGameweeks).where(eq(schema.entryGameweeks.seasonId, w.season.id));
   const entries = new Map(entryRows.map((e) => [`${e.fplEntryId}:${e.gameweek}`, e]));
+  const inherited = inheritedChips(w, entryRows);
 
   const changedFixtures = new Map<number, Fixture>();
   const changedTies = new Set<number>();
@@ -64,8 +66,8 @@ export async function recomputeAll(seasonId?: number): Promise<{ fixtures: numbe
       let hs: number | null = null, as: number | null = null;
       if (!f.homeTeamId || !f.awayTeamId) status = "scheduled";
       else if (status !== "scheduled") {
-        hs = teamScore(w, entries, f.homeTeamId, fixtureSide(w, f, f.homeTeamId), round.gameweek, stage.countChips, stage.competitionId);
-        as = teamScore(w, entries, f.awayTeamId, fixtureSide(w, f, f.awayTeamId), round.gameweek, stage.countChips, stage.competitionId);
+        hs = teamScore(w, entries, f.homeTeamId, fixtureSide(w, f, f.homeTeamId), round.gameweek, stage.countChips, stage.competitionId, inherited);
+        as = teamScore(w, entries, f.awayTeamId, fixtureSide(w, f, f.awayTeamId), round.gameweek, stage.countChips, stage.competitionId, inherited);
       }
       if (f.status !== status || f.homeScore !== hs || f.awayScore !== as) {
         f.status = status; f.homeScore = hs; f.awayScore = as;

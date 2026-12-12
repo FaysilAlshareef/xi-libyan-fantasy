@@ -11,6 +11,8 @@ import { getPublicWorld, liveInfo, seasonEntryRows, sortMembers } from "@/lib/vi
 import { fixtureSide, tieResult, type World } from "@/lib/world";
 import { ScoreText } from "@/components/match-table";
 import { lbl, nm, type Locale, type T, type TKey } from "@/lib/i18n";
+import { inheritedChips } from "@/lib/chips";
+import { headToHead } from "@/lib/history";
 import { getI18n } from "@/lib/i18n-server";
 
 export async function generateMetadata() {
@@ -34,7 +36,10 @@ export default async function MatchPage({ params }: PageProps<"/match/[id]">) {
   // The frozen line-up once the match is over, so later transfers never change it.
   const members = [home, away].flatMap((team) => (team ? fixtureSide(w, f, team.id) : []));
   const memberIds = new Set(members.map((m) => m.fplEntryId));
-  const rows = (await seasonEntryRows(w.season.id)).filter((r) => r.gameweek === gw && memberIds.has(r.fplEntryId));
+  const allRows = await seasonEntryRows(w.season.id);
+  // Chips a newcomer's place already used this half: shown, but not counted.
+  const inherited = inheritedChips(w, allRows);
+  const rows = allRows.filter((r) => r.gameweek === gw && memberIds.has(r.fplEntryId));
   const rowByEntry = new Map(rows.map((r) => [r.fplEntryId, r]));
   const hasScore = f.homeScore !== null && f.awayScore !== null;
   const winner = hasScore ? (f.homeScore! > f.awayScore! ? home : f.awayScore! > f.homeScore! ? away : null) : undefined;
@@ -43,11 +48,12 @@ export default async function MatchPage({ params }: PageProps<"/match/[id]">) {
   const { live, syncedAt } = liveInfo(w, gw);
   // Line-ups exist once the deadline has passed (the gameweek is live or over).
   const lineups = home && away && f.status !== "scheduled"
-    ? await lineupsFor(w, sortMembers(members), gw, { stripChips: !stage.countChips, live })
+    ? await lineupsFor(w, sortMembers(members), gw, { stripChips: !stage.countChips, live, stripFor: new Set(rows.filter((r) => inherited.has(`${r.fplEntryId}:${gw}`)).map((r) => r.fplEntryId)) })
     : null;
   const homeLineups = lineups?.filter((l) => l.member.teamId === home?.id) ?? [];
   const awayLineups = lineups?.filter((l) => l.member.teamId === away?.id) ?? [];
   const diff = lineups ? playerDiff(homeLineups, awayLineups) : null;
+  const h2h = home && away ? (await headToHead(home.id, away.id)).filter((x) => x.f.id !== f.id) : [];
 
   return (
     <div className="flex flex-col gap-8">
@@ -90,7 +96,7 @@ export default async function MatchPage({ params }: PageProps<"/match/[id]">) {
       <section className="grid gap-4 md:grid-cols-2">
         {[home, away].map((team, k) => (
           <TeamBreakdown key={k} w={w} team={team} gw={gw} t={t} countChips={stage.countChips} competitionId={comp.id}
-            members={sortMembers(members.filter((m) => m.teamId === team?.id))} rowByEntry={rowByEntry}
+            members={sortMembers(members.filter((m) => m.teamId === team?.id))} rowByEntry={rowByEntry} inherited={inherited}
             score={k === 0 ? f.homeScore : f.awayScore} />
         ))}
       </section>
@@ -111,13 +117,14 @@ export default async function MatchPage({ params }: PageProps<"/match/[id]">) {
             {[{ team: home, list: homeLineups }, { team: away, list: awayLineups }].map(({ team, list }) => (
               <div key={team.id} className="flex flex-col gap-2">
                 <div className="flex items-center justify-center gap-2"><Crest team={team} size={24} /><span className="font-display text-xl font-bold">{team.short}</span></div>
-                {list.map((l) => <LineupCard key={l.member.id} lineup={l} />)}
+                {list.map((l) => <LineupCard key={l.member.id} lineup={l} team={team} gw={gw} open />)}
               </div>
             ))}
           </div>
           <p className="text-center text-[11px] text-muted">{t("lu.tapHint")}</p>
         </section>
       )}
+      {home && away && h2h.length > 0 && <HeadToHead home={home} away={away} rows={h2h} seasonId={w.season.id} t={t} locale={locale} />}
       {home && away && f.status !== "scheduled" && !lineups && (
         <p className="text-center text-xs text-muted">{t("lu.unavailable")}</p>
       )}
@@ -141,9 +148,9 @@ function ScoreSide({ team, won, t, locale }: { team?: Team | null; won: boolean;
 
 type Row = typeof schema.entryGameweeks.$inferSelect;
 
-function TeamBreakdown({ w, team, gw, t, countChips, competitionId, members, rowByEntry, score }: {
+function TeamBreakdown({ w, team, gw, t, countChips, competitionId, members, rowByEntry, inherited, score }: {
   w: World; team?: Team | null; t: T; gw: number; countChips: boolean; competitionId: number;
-  members: World["members"]; rowByEntry: Map<number, Row>; score: number | null;
+  members: World["members"]; rowByEntry: Map<number, Row>; inherited: Map<string, { by: number }>; score: number | null;
 }) {
   if (!team) return <div className="card p-6 text-center text-muted">{t("match.notDecided")}</div>;
   const pens = w.penalties.filter((p) => p.kind === "score" && p.teamId === team.id && p.gameweek === gw && (p.competitionId === null || p.competitionId === competitionId));
@@ -157,8 +164,11 @@ function TeamBreakdown({ w, team, gw, t, countChips, competitionId, members, row
       <ul className="divide-y divide-line/15">
         {members.map((m) => {
           const r = rowByEntry.get(m.fplEntryId);
-          const stripped = !!r && !countChips && !!r.chip && STRIPPABLE_CHIPS.has(r.chip);
+          // Already used by the manager he replaced, this half: the chip doesn't count for the team.
+          const before = r ? inherited.get(`${r.fplEntryId}:${gw}`) : undefined;
+          const stripped = !!r && !!r.chip && STRIPPABLE_CHIPS.has(r.chip) && (!countChips || !!before);
           const used = r ? (stripped ? (r.noChipPoints ?? r.points) : r.points) : null;
+          const prevName = before ? w.members.find((x) => x.fplEntryId === before.by)?.playerName || `#${before.by}` : null;
           return (
             <li key={m.id} className="flex items-center gap-3 px-4 py-3">
               <div className="min-w-0 flex-1">
@@ -171,10 +181,11 @@ function TeamBreakdown({ w, team, gw, t, countChips, competitionId, members, row
                 <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted">
                   <span className="truncate">{m.entryName}</span>
                   {r?.chip && (
-                    <span className={`rounded px-1.5 ${stripped ? "bg-amber/15 text-amber line-through" : "bg-neon/15 text-neon"}`} title={stripped ? t("match.notCounted", { n: r.points }) : undefined}>
+                    <span className={`rounded px-1.5 ${stripped ? "bg-amber/15 text-amber line-through" : "bg-neon/15 text-neon"}`} title={stripped ? (prevName ? t("match.chipUsedBy", { name: prevName, n: r.points }) : t("match.notCounted", { n: r.points })) : undefined}>
                       {t(`chip.${r.chip}` as TKey)}
                     </span>
                   )}
+                  {stripped && prevName && <bdi className="text-amber">{t("match.chipUsedShort", { name: prevName })}</bdi>}
                   {r && r.transferCost > 0 && <span className="text-danger">{t("match.hit", { n: r.transferCost })}</span>}
                 </div>
               </div>
@@ -194,5 +205,51 @@ function TeamBreakdown({ w, team, gw, t, countChips, competitionId, members, row
         ))}
       </ul>
     </div>
+  );
+}
+
+/** Past meetings of the two teams across seasons and competitions, from the home team's side. */
+function HeadToHead({ home, away, rows, seasonId, t, locale }: {
+  home: Team; away: Team; rows: Awaited<ReturnType<typeof headToHead>>; seasonId: number; t: T; locale: Locale;
+}) {
+  let w = 0, d = 0, l = 0;
+  for (const { f } of rows) {
+    const mine = f.homeTeamId === home.id ? f.homeScore! : f.awayScore!;
+    const theirs = f.homeTeamId === home.id ? f.awayScore! : f.homeScore!;
+    if (mine > theirs) w++; else if (mine < theirs) l++; else d++;
+  }
+  return (
+    <section className="flex flex-col gap-4">
+      <Heading title={t("h2h.title")} />
+      <div className="flex items-center justify-center gap-6 font-display">
+        <div className="text-center"><div className="text-4xl font-bold text-green">{w}</div><div className="text-xs text-muted">{t("h2h.wins", { team: home.short })}</div></div>
+        <div className="text-center"><div className="text-4xl font-bold">{d}</div><div className="text-xs text-muted">{t("form.D")}</div></div>
+        <div className="text-center"><div className="text-4xl font-bold text-danger">{l}</div><div className="text-xs text-muted">{t("h2h.wins", { team: away.short })}</div></div>
+      </div>
+      <ul className="card mx-auto w-full max-w-2xl divide-y divide-line/15">
+        {rows.slice(0, 10).map(({ f, round, comp, season }) => {
+          const h = f.homeTeamId === home.id ? home : away;
+          const a = h === home ? away : home;
+          const body = (
+            <>
+              <span className="w-20 shrink-0 text-xs text-muted">{season.name}</span>
+              <span className="hidden min-w-0 flex-1 truncate text-xs text-muted sm:block">{nm(locale, comp)} · {lbl(locale, round)}</span>
+              <span className="flex flex-1 items-center justify-end gap-2 font-display text-lg font-bold sm:flex-none">
+                <span className={f.homeScore! > f.awayScore! ? "text-win" : ""}>{h.short}</span>
+                <span className="tabular-nums">{f.homeScore}</span><span className="text-muted">:</span><span className="tabular-nums">{f.awayScore}</span>
+                <span className={f.awayScore! > f.homeScore! ? "text-win" : ""}>{a.short}</span>
+              </span>
+            </>
+          );
+          return (
+            <li key={f.id}>
+              {season.id === seasonId
+                ? <Link href={`/match/${f.id}`} className="flex items-center gap-3 px-3 py-2 hover:bg-white/[0.03]">{body}</Link>
+                : <div className="flex items-center gap-3 px-3 py-2">{body}</div>}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
