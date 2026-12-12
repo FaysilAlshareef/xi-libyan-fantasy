@@ -5,7 +5,7 @@ import { getI18n } from "@/lib/i18n-server";
 import { proxied } from "@/lib/img";
 import type { DiffRow, LineupPlayer, ManagerLineup } from "@/lib/lineups";
 import { LineupShot } from "./lineup-shot";
-import { Crest, NumSeq } from "./ui";
+import { BrandMark, Crest, NumSeq } from "./ui";
 
 const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0");
 
@@ -77,14 +77,17 @@ export async function PlayerDiff({ home, away, rows, shared, labels }: { home: T
   );
 }
 
-const clubBadge = (code: number | null) => (code ? proxied(`https://resources.premierleague.com/premierleague/badges/50/t${code}.png`) : null);
-
 /** On the pitch: the XI after auto-subs (all 15 count with Bench Boost, but the bench stays the bench). */
 const onPitch = (p: LineupPlayer) => (p.pick.position <= 11 && !p.subOut) || p.subIn;
 
+/** FPL's shirt for a club (the goalkeeper's own kit when `keeper`). */
+const shirt = (code: number | null, keeper: boolean) =>
+  code ? proxied(`https://fantasy.premierleague.com/dist/img/shirts/standard/shirt_${code}${keeper ? "_1" : ""}-110.webp`) : null;
+
 /**
- * One manager's squad: a summary line that opens to his line-up on a pitch, the bench under it,
- * badges for the armband and automatic substitutions, and a button to save it as a picture.
+ * One manager's line-up as a share card in our colours: brand header, manager and points, the XI in
+ * shirts on a pitch after auto-subs, then the bench. The row above opens and closes it; the card
+ * saves as an image.
  */
 export async function LineupCard({ lineup, team, gw, open = false }: { lineup: ManagerLineup; team: Team; gw: number; open?: boolean }) {
   const { t } = await getI18n();
@@ -94,62 +97,93 @@ export async function LineupCard({ lineup, team, gw, open = false }: { lineup: M
   const bench = lineup.players.filter((p) => !onPitch(p)).sort((a, b) => a.pick.position - b.pick.position);
   const rows = [1, 2, 3, 4].map((type) => xi.filter((p) => (type === 4 ? p.pick.element_type >= 4 : p.pick.element_type === type))
     .sort((a, b) => a.pick.position - b.pick.position));
+  const left = xi.filter((p) => p.mult > 0 && !p.done).length;
   const name = lineup.member.playerName || `#${lineup.member.fplEntryId}`;
   const logo = proxied(team.logoUrl);
   const file = `${team.short}-${name}-gw${gw}.png`.replace(/[^\p{L}\p{N}.-]+/gu, "_");
   return (
-    <details className="card group overflow-hidden" open={open}>
-      <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 hover:bg-white/[0.03]">
-        <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden className="shrink-0 text-muted transition group-open:rotate-90 rtl:-scale-x-100">
+    <details className="group overflow-hidden rounded-2xl border border-line/30 bg-panel" open={open}>
+      <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-2.5 transition hover:bg-white/[0.04]">
+        <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden className="shrink-0 text-neon/70 transition group-open:rotate-90 rtl:-scale-x-100">
           <path d="M8 4l8 8-8 8" fill="none" stroke="currentColor" strokeWidth="3" />
         </svg>
         <div className="min-w-0 flex-1">
           <div dir="auto" className="truncate font-semibold">{name}</div>
           <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted">
-            {lineup.member.fplEntryId > 0 && <Link href={`/players/${lineup.member.fplEntryId}`} className="text-neon/80 hover:text-neon">{t("pl.card")}</Link>}
             {armband && <span>{t("lu.captainShort")}: <bdi className="text-text">{armband.name}</bdi></span>}
-            {lineup.chip && <span className="rounded bg-neon/15 px-1.5 text-neon">{t(`chip.${lineup.chip}` as TKey)}</span>}
+            {left > 0 && <span className="text-neon/90">{left} {t("live.left")}</span>}
+            {lineup.member.fplEntryId > 0 && <Link href={`/players/${lineup.member.fplEntryId}`} className="text-neon/80 hover:text-neon">{t("pl.card")}</Link>}
           </div>
         </div>
-        <span className="font-display text-2xl font-bold tabular-nums">{total}</span>
+        <span className="font-display text-2xl font-bold tabular-nums group-open:hidden">{total}</span>
       </summary>
-      <div className="border-t border-line/20 p-3">
+      <div className="px-2 pb-3">
         <LineupShot fileName={file}>
-          <div className="flex flex-col gap-2 rounded-xl bg-bg p-2">
-            <div className="flex items-center gap-2 px-1">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              {logo ? <img src={logo} alt="" width={30} height={30} className="h-[30px] w-[30px] object-contain" /> : <Crest team={team} size={30} />}
-              <div className="min-w-0 flex-1 leading-tight">
-                <div dir="auto" className="truncate font-display text-lg font-bold">{name}</div>
-                <div className="truncate text-[11px] text-muted"><bdi>{lineup.member.entryName}</bdi> · {team.short} · {t("c.gw", { n: gw })}</div>
+          <div className="xi-share relative overflow-hidden rounded-2xl" dir="ltr">
+            {/* brand bar */}
+            <div className="relative flex items-center justify-between px-3 pt-3">
+              <div className="flex items-center gap-1.5">
+                <BrandMark size={22} />
+                <span className="font-display text-sm font-extrabold uppercase leading-none tracking-[0.18em]">Libyan<br /><span className="text-neon">Fantasy</span></span>
               </div>
-              {lineup.chip && <span className="rounded bg-neon/15 px-1.5 text-xs font-bold text-neon">{t(`chip.${lineup.chip}` as TKey)}</span>}
-              <div className="text-center leading-none">
-                <div className="font-display text-3xl font-extrabold tabular-nums">{total}</div>
-                <div className="text-[9px] uppercase tracking-widest text-muted">{t("lu.pts")}</div>
-              </div>
+              <span className="xi-share-tag font-display text-sm font-extrabold uppercase tracking-wider">{t("c.gw", { n: gw })}</span>
             </div>
-            <div className="xi-pitch flex flex-col justify-between gap-3 px-1 py-4">
-              {rows.map((row, i) => (
-                <div key={i} className="relative flex justify-evenly">
-                  {row.map((p) => <Token key={p.pick.element} p={p} t={t} />)}
+            {/* manager band */}
+            <div className="relative mx-3 mt-2.5 flex items-stretch overflow-hidden rounded-xl bg-black/35 ring-1 ring-white/10">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5 px-3 py-2">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {logo ? <img src={logo} alt="" width={36} height={36} className="h-9 w-9 shrink-0 object-contain" /> : <Crest team={team} size={36} />}
+                <div className="min-w-0 leading-tight">
+                  <div dir="auto" className="truncate font-display text-xl font-extrabold uppercase tracking-wide">{name}</div>
+                  <div dir="auto" className="truncate text-[11px] text-muted"><bdi>{lineup.member.entryName}</bdi> · {team.short}</div>
+                  {lineup.chip && <span className="mt-0.5 inline-block rounded bg-gold px-1.5 text-[10px] font-extrabold uppercase text-black">{t(`chip.${lineup.chip}` as TKey)}</span>}
                 </div>
-              ))}
+              </div>
+              <div className="xi-share-points flex min-w-[5.2rem] flex-col items-center justify-center px-3">
+                <span className="text-[9px] font-extrabold uppercase tracking-[0.2em]">{t("lu.pts")}</span>
+                <span className="font-display text-4xl font-black leading-none tabular-nums">{total}</span>
+              </div>
             </div>
-            <div className="rounded-xl border border-line/25 bg-black/25 px-1 pb-2 pt-1">
-              <div className="px-1 pb-1 text-[10px] font-bold uppercase tracking-widest text-muted">{t("lu.bench")}</div>
-              <div className={`flex justify-evenly ${lineup.chip === "bboost" ? "" : "opacity-80"}`}>
+            {/* pitch */}
+            <div className="xi-share-pitch relative mx-3 mt-3 overflow-hidden rounded-xl">
+              <svg aria-hidden className="absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none">
+                <g fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="1.5" vectorEffect="non-scaling-stroke">
+                  <path d="M10 3 L90 3 L98 97 L2 97 Z" vectorEffect="non-scaling-stroke" />
+                  <path d="M6.2 50 L93.8 50" vectorEffect="non-scaling-stroke" />
+                  <ellipse cx="50" cy="50" rx="13" ry="9" vectorEffect="non-scaling-stroke" />
+                  <path d="M30 3 L31 17 L69 17 L70 3" vectorEffect="non-scaling-stroke" />
+                  <path d="M40 3 L40.4 8 L59.6 8 L60 3" vectorEffect="non-scaling-stroke" />
+                  <path d="M27 97 L28.5 81 L71.5 81 L73 97" vectorEffect="non-scaling-stroke" />
+                  <path d="M39 97 L39.6 90 L60.4 90 L61 97" vectorEffect="non-scaling-stroke" />
+                </g>
+                <circle cx="50" cy="50" r="0.9" fill="rgba(255,255,255,0.5)" />
+              </svg>
+              <div className="relative flex flex-col justify-between gap-2 px-1 py-4">
+                {rows.map((row, i) => (
+                  <div key={i} className="flex justify-evenly">
+                    {row.map((p) => <Token key={p.pick.element} p={p} t={t} />)}
+                  </div>
+                ))}
+              </div>
+            </div>
+            {/* bench */}
+            <div className="relative mx-3 mt-2 rounded-xl bg-black/35 px-1 pb-2 pt-1 ring-1 ring-white/10">
+              <div className="px-2 pb-1 text-[10px] font-extrabold uppercase tracking-[0.2em] text-muted">
+                {t("lu.bench")}{lineup.chip === "bboost" && <span className="ms-2 text-gold">{t("chip.bboost")}</span>}
+              </div>
+              <div className="flex justify-evenly">
                 {bench.map((p) => <Token key={p.pick.element} p={p} t={t} bench />)}
               </div>
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 text-[10px] text-muted">
+            {/* legend + footer */}
+            <div className="relative flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 pb-2.5 pt-2 text-[10px] text-muted" dir="auto">
               <span className="flex flex-wrap gap-x-3 gap-y-0.5 whitespace-nowrap">
                 <span><Badge className="bg-gold text-black">{t("lu.c")}</Badge> {t("lu.legendC")}</span>
-                <span><Badge className="bg-gold/60 text-black">{t("lu.v")}</Badge> {t("lu.legendV")}</span>
+                <span><Badge className="bg-white text-black">{t("lu.v")}</Badge> {t("lu.legendV")}</span>
                 <span><Badge className="bg-green text-black">▲</Badge> {t("lu.legendIn")}</span>
                 <span><Badge className="bg-danger text-white">▼</Badge> {t("lu.legendOut")}</span>
               </span>
-              <span className="font-display font-bold tracking-widest text-neon/80">XI LIBYAN FANTASY</span>
+              <span dir="ltr" className="font-display font-bold tracking-wider text-neon/80">xi-libyan-fantasy.onrender.com</span>
             </div>
           </div>
         </LineupShot>
@@ -159,36 +193,48 @@ export async function LineupCard({ lineup, team, gw, open = false }: { lineup: M
 }
 
 function Badge({ className, children, title }: { className: string; children: React.ReactNode; title?: string }) {
-  return <span title={title} className={`inline-grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-[10px] font-extrabold leading-none ring-1 ring-black/40 ${className}`}>{children}</span>;
+  return <span title={title} className={`inline-grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-[10px] font-extrabold leading-none shadow-[0_1px_3px_rgba(0,0,0,0.5)] ring-1 ring-black/30 ${className}`}>{children}</span>;
 }
 
-/** A player on the pitch or the bench: club badge, armband / substitution badges, name, points. */
+/** Points plate colour: a haul in gold, points in our neon, a blank or a player still to play stays quiet. */
+function plate(pts: number, waiting: boolean, benched: boolean) {
+  if (waiting) return "bg-[#0b1a33] text-muted";
+  if (benched) return "bg-[#24324a] text-text";
+  if (pts >= 10) return "bg-gold text-black";
+  if (pts > 0) return "bg-neon text-[#04101f]";
+  if (pts < 0) return "bg-danger text-white";
+  return "bg-[#0b1a33] text-text";
+}
+
+/** A player on the pitch or the bench, like FPL's: club shirt, armband / sub badges, name, points. */
 function Token({ p, t, bench = false }: { p: LineupPlayer; t: T; bench?: boolean }) {
   const waiting = !p.done && p.minutes === 0;
   const pts = p.mult > 1 ? p.points * p.mult : p.points;
-  const badge = clubBadge(p.teamCode);
+  const kit = shirt(p.teamCode, p.pick.element_type === 1);
   return (
-    <div className="flex w-[19%] max-w-[5.5rem] min-w-0 flex-col items-center">
+    <div className="flex w-[19%] max-w-[5.6rem] min-w-0 flex-col items-center">
       <div className="relative">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        {badge ? <img src={badge} alt={p.club} width={36} height={36} className="h-9 w-9 object-contain drop-shadow-[0_2px_3px_rgba(0,0,0,0.6)]" />
-          : <span className="grid h-9 w-9 place-items-center rounded-full bg-white/10 text-[10px] font-bold">{p.club}</span>}
+        {kit ? <img src={kit} alt={p.club} width={56} height={56} className={`h-11 w-11 object-contain drop-shadow-[0_3px_4px_rgba(0,0,0,0.5)] sm:h-14 sm:w-14 ${waiting ? "opacity-75" : ""}`} />
+          : <span className="grid h-11 w-11 place-items-center rounded-full bg-white/10 text-[10px] font-bold sm:h-14 sm:w-14">{p.club}</span>}
         {p.armband && (
-          <span className="absolute -start-2 -top-1">
-            <Badge className={p.pick.is_captain ? "bg-gold text-black" : "bg-gold/60 text-black"} title={t("lu.captain")}>
+          <span className="absolute -start-1.5 top-0">
+            <Badge className={p.pick.is_captain ? "bg-gold text-black" : "bg-white text-black"} title={t("lu.captain")}>
               {p.pick.is_captain ? t("lu.c") : t("lu.v")}{p.mult === 3 ? "×3" : ""}
             </Badge>
           </span>
         )}
-        {p.subIn && <span className="absolute -end-2 -top-1"><Badge className="bg-green text-black" title={t("lu.subIn")}>▲</Badge></span>}
-        {p.subOut && <span className="absolute -end-2 -top-1"><Badge className="bg-danger text-white" title={t("lu.subOut")}>▼</Badge></span>}
+        {p.subIn && <span className="absolute -end-1.5 top-0"><Badge className="bg-green text-black" title={t("lu.subIn")}>▲</Badge></span>}
+        {p.subOut && <span className="absolute -end-1.5 top-0"><Badge className="bg-danger text-white" title={t("lu.subOut")}>▼</Badge></span>}
       </div>
-      <div className={`mt-0.5 w-full truncate rounded-t px-0.5 text-center text-[10px] font-semibold leading-4 sm:text-[11px] ${bench ? "bg-white/10" : "bg-black/70"}`}>
-        <bdi>{p.name}</bdi>
-      </div>
-      <div className={`w-full rounded-b text-center font-display text-xs font-bold leading-4 tabular-nums ${waiting ? "bg-white/15 text-muted" : bench && p.mult === 0 ? "bg-white/25 text-text" : "bg-neon text-black"}`}
-        title={waiting ? t("lu.notPlayedYet") : undefined}>
-        {pts}
+      <div className="-mt-0.5 w-full overflow-hidden rounded shadow-[0_3px_8px_rgba(0,0,0,0.45)]">
+        <div className="truncate bg-[#f4f7fc] px-0.5 text-center text-[10px] font-bold leading-[17px] text-[#0a1a36] sm:text-[11px]">
+          <bdi>{p.name}</bdi>
+        </div>
+        <div className={`text-center font-display text-[13px] font-extrabold leading-[17px] tabular-nums ${plate(pts, waiting, bench && p.mult === 0)}`}
+          title={waiting ? t("lu.notPlayedYet") : undefined}>
+          {waiting ? "–" : pts}
+        </div>
       </div>
     </div>
   );

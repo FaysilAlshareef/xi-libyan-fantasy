@@ -15,7 +15,10 @@ export function LineupShot({ fileName, children }: { fileName: string; children:
     try {
       const { toPng } = await import("html-to-image");
       const bg = getComputedStyle(document.body).backgroundColor;
-      const url = await toPng(ref.current, { pixelRatio: 2, backgroundColor: bg, includeQueryParams: true });
+      // Show the parts meant only for the picture (like the card's own header) while it is taken.
+      ref.current.classList.add("shot-capture");
+      const url = await toPng(ref.current, { pixelRatio: 2, backgroundColor: bg, includeQueryParams: true })
+        .finally(() => ref.current?.classList.remove("shot-capture"));
       const file = new File([await (await fetch(url)).blob()], fileName, { type: "image/png" });
       if (navigator.canShare?.({ files: [file] })) {
         await navigator.share({ files: [file] }).catch(() => {});

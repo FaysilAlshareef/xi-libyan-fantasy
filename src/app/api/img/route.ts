@@ -1,10 +1,10 @@
 import type { NextRequest } from "next/server";
 
 /**
- * Club and team badges served from our own address, so a line-up can be saved as a picture
+ * Club badges, FPL shirts and team badges served from our own address, so a line-up can be saved as a picture
  * (the browser refuses to draw other sites' images into one). Only these hosts are passed through.
  */
-const ALLOWED = new Set(["resources.premierleague.com", "upload.wikimedia.org"]);
+const ALLOWED = new Set(["resources.premierleague.com", "fantasy.premierleague.com", "upload.wikimedia.org"]);
 const cache = new Map<string, Promise<{ type: string; body: ArrayBuffer } | null>>();
 
 export async function GET(req: NextRequest) {

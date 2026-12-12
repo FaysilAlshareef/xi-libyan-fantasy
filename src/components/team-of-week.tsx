@@ -57,8 +57,8 @@ function Tile({ m, rank, t }: { m: Leader; rank: number; t: Awaited<ReturnType<t
         <span className={`absolute -start-3 -top-1 grid h-5 min-w-5 place-items-center rounded-full px-1 font-display text-xs font-extrabold ring-1 ring-black/40 ${rank === 1 ? "bg-gold text-black" : "bg-white/90 text-black"}`}>{rank}</span>
         {m.chip && <span className="absolute -end-3 -top-1 rounded-full bg-neon px-1 text-[9px] font-extrabold text-black">{t(`chipShort.${m.chip}` as TKey)}</span>}
       </div>
-      <div dir="auto" className="mt-1 w-full truncate rounded-t bg-black/70 px-1 text-center text-[11px] font-semibold leading-5">{m.member.playerName || `#${m.member.fplEntryId}`}</div>
-      <div className="flex w-full items-center justify-between rounded-b bg-neon px-1.5 font-display text-black">
+      <div dir="auto" className="mt-1 w-full truncate rounded-t-md bg-white px-1 text-center text-[11px] font-bold leading-5 text-[#0a1a36] shadow-[0_3px_8px_rgba(0,0,0,0.45)]">{m.member.playerName || `#${m.member.fplEntryId}`}</div>
+      <div className={`flex w-full items-center justify-between rounded-b-md px-1.5 font-display text-black shadow-[0_3px_8px_rgba(0,0,0,0.45)] ${rank === 1 ? "bg-win" : "bg-neon"}`}>
         <span className="text-[11px] font-bold">{m.team.short}</span>
         <span className="text-base font-extrabold tabular-nums">{m.net}</span>
       </div>
