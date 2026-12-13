@@ -110,8 +110,8 @@ export function LiveRefresh({ live, syncedAt }: { live: boolean; syncedAt: strin
   const router = useRouter();
   const { t, locale } = useI18n();
 
-  // Ask the server every minute whether anything changed (a tiny request) and re-render only then,
-  // or every 5 minutes for the players' live points. Re-rendering every open page each minute
+  // Ask the server every 30 seconds whether new scores landed (a tiny request) and re-render only
+  // then, or every 5 minutes for the players' live points. Re-rendering every open page on a timer
   // used to keep the small server busy for the whole gameweek.
   useEffect(() => {
     if (!live) return;
@@ -127,10 +127,10 @@ export function LiveRefresh({ live, syncedAt }: { live: boolean; syncedAt: strin
           last = Date.now();
           router.refresh();
         }
-      } catch { /* offline: try again next minute */ }
+      } catch { /* offline: try again on the next tick */ }
     };
     void tick();
-    const id = setInterval(tick, 60_000);
+    const id = setInterval(tick, 30_000);
     document.addEventListener("visibilitychange", tick);
     return () => { clearInterval(id); document.removeEventListener("visibilitychange", tick); };
   }, [live, router]);

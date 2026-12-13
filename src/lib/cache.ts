@@ -17,20 +17,29 @@ const HOT = ["world:", "entries:", "nav", "season:"];
 type Entry = { at: number; value: Promise<unknown>; load: () => PromiseLike<unknown>; stale: boolean; refreshing: boolean };
 
 // On globalThis so every route bundle in the process shares one cache.
-const g = globalThis as unknown as { __publicCache?: Map<string, Entry>; __cacheGen?: number };
+const g = globalThis as unknown as { __publicCache?: Map<string, Entry>; __cacheGen?: number; __freshAt?: number };
 const store = (g.__publicCache ??= new Map());
 /** Bumped by every `dataChanged()`, so a reload that started before a write isn't taken as fresh. */
 const gen = () => g.__cacheGen ?? 0;
+
+/** When a fresh copy of the main data (league, scores, menu) last landed in the cache. */
+export const lastFreshAt = () => g.__freshAt ?? 0;
+const landed = (key: string) => {
+  if (HOT.some((p) => key.startsWith(p))) g.__freshAt = Date.now();
+};
 
 function start(key: string, load: () => PromiseLike<unknown>): Entry {
   // Promise.resolve runs the load once and keeps the result. A Drizzle query is a lazy
   // "thenable" that runs its SQL again on every await, so it must never be cached as is.
   const entry: Entry = { at: Date.now(), value: Promise.resolve(load()), load, stale: false, refreshing: false };
   store.set(key, entry);
-  // A failed load must not stick around for the whole TTL.
-  entry.value.catch(() => {
-    if (store.get(key) === entry) store.delete(key);
-  });
+  entry.value.then(
+    () => landed(key),
+    // A failed load must not stick around for the whole TTL.
+    () => {
+      if (store.get(key) === entry) store.delete(key);
+    },
+  );
   return entry;
 }
 
@@ -47,6 +56,7 @@ function refresh(key: string, entry: Entry) {
       store.set(key, fresh);
       // Data changed while this was loading: go again for the pages that need it most.
       if (fresh.stale && HOT.some((p) => key.startsWith(p))) refresh(key, fresh);
+      else landed(key);
     },
     () => {
       // Try again in a minute; meanwhile the old copy keeps serving.

@@ -104,7 +104,41 @@ export type FplFixture = {
   started: boolean | null;
   finished: boolean;
   finished_provisional: boolean;
+  kickoff_time: string | null;
 };
+
+/** Where a gameweek's real matches stand right now. */
+export type MatchClock = {
+  /** A match is being played: points change by the minute. */
+  live: boolean;
+  /** A match is over but FPL hasn't confirmed its bonus points yet. */
+  settling: boolean;
+  /** The next kick-off still to come (ms), or null. */
+  nextKickoff: number | null;
+};
+
+const HOUR = 3600_000;
+
+export function matchClock(fx: FplFixture[], now = Date.now()): MatchClock {
+  const clock: MatchClock = { live: false, settling: false, nextKickoff: null };
+  for (const f of fx) {
+    if (f.finished) continue;
+    const ko = f.kickoff_time ? Date.parse(f.kickoff_time) : null;
+    const since = ko === null ? null : now - ko;
+    if (f.finished_provisional) {
+      // Bonus points land within about an hour of the final whistle; FPL only marks the match
+      // "finished" a day or so later, so don't wait for that.
+      if (since === null || since < 4 * HOUR) clock.settling = true;
+    } else if (since === null ? !!f.started : since >= 0 && since < 3 * HOUR) {
+      // Live from the kick-off time (FPL flips "started" a little after); a match not over 3 hours
+      // after kick-off was put off or abandoned.
+      clock.live = true;
+    } else if (ko !== null && ko > now && (clock.nextKickoff === null || ko < clock.nextKickoff)) {
+      clock.nextKickoff = ko;
+    }
+  }
+  return clock;
+}
 
 /* ---------------------------- cached reads ---------------------------- */
 
@@ -130,6 +164,17 @@ export const getPicks = (id: number, gw: number) => fplGet<FplPicks>(`/entry/${i
 export const getLive = (gw: number) => fplGet<FplLive>(`/event/${gw}/live/`);
 export const getFixtures = (gw: number) => fplGet<FplFixture[]>(`/fixtures/?event=${gw}`);
 
+const fixturesCache = new Map<number, { at: number; data: Promise<FplFixture[]> }>();
+/** A gameweek's real matches, re-read at most once a minute (for the site's "is a match on?" check). */
+export function getFixturesCached(gw: number): Promise<FplFixture[]> {
+  const hit = fixturesCache.get(gw);
+  if (hit && Date.now() - hit.at < 60_000) return hit.data;
+  const data = getFixtures(gw);
+  fixturesCache.set(gw, { at: Date.now(), data });
+  data.catch(() => fixturesCache.delete(gw));
+  return data;
+}
+
 /* --------------------------- scoring engine --------------------------- */
 
 /** Chips the league can switch off per stage. */
@@ -142,6 +187,7 @@ export type LiveContext = {
   teamDone: (plTeam: number) => boolean;
   /** Every fixture of the gameweek is finished with bonus confirmed, so live points won't change any more. */
   allFinished: boolean;
+  clock: MatchClock;
 };
 
 export async function buildLiveContext(gw: number): Promise<LiveContext> {
@@ -155,7 +201,10 @@ export async function buildLiveContext(gw: number): Promise<LiveContext> {
       pending.add(f.team_a);
     }
   }
-  return { stats, elementTeam, teamDone: (t) => !pending.has(t), allFinished: fx.length > 0 && fx.every((f) => f.finished) };
+  return {
+    stats, elementTeam, teamDone: (t) => !pending.has(t), allFinished: fx.length > 0 && fx.every((f) => f.finished),
+    clock: matchClock(fx),
+  };
 }
 
 export type LineupSlot = {

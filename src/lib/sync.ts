@@ -1,8 +1,8 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import {
-  STRIPPABLE_CHIPS, buildLiveContext, getBootstrap, getEntry, getHistory, getPicks, mapLimit, scorePicks,
-  type FplPick, type LiveContext,
+  STRIPPABLE_CHIPS, buildLiveContext, getBootstrap, getEntry, getFixturesCached, getHistory, getPicks, mapLimit, matchClock,
+  scorePicks, type FplPick, type LiveContext, type MatchClock,
 } from "./fpl";
 import { forget, memo } from "./cache";
 import { recomputeAll } from "./engine";
@@ -12,12 +12,13 @@ import { currentSeason } from "./season";
 // Cached: it is read on every match page and live check; changing the season clears the cache.
 const sid = async () => (await memo("season:current", currentSeason)).id;
 
-// The live sync runs on GitHub Actions (scripts/live-sync.mts), which syncs every 5 minutes for
-// about an hour per run. GitHub's own schedule is often hours late, so page loads start a run
-// when scores are this old (one cheap API call; the work stays off this small server)...
-const START_GITHUB_AFTER_MS = 7 * 60_000;
+// The live sync runs on GitHub Actions (scripts/live-sync.mts): every minute while a match is
+// being played, and not at all between matches. GitHub's own schedule is often hours late, so
+// while a match is on, page loads start a run when scores are this old (one cheap API call; the
+// work stays off this small server)...
+const START_GITHUB_AFTER_MS = 4 * 60_000;
 // ...at most this often, so a run that is still starting isn't asked for twice...
-const START_GITHUB_EVERY_MS = 10 * 60_000;
+const START_GITHUB_EVERY_MS = 5 * 60_000;
 // ...and only if that fails too do page loads sync here, in the background.
 const LIVE_TTL_MS = 15 * 60_000;
 const FRESH_CHECK_MS = 30_000;
@@ -27,9 +28,10 @@ const freshness = ((globalThis as unknown as { __freshness?: { checkedAt?: numbe
  * Starts the GitHub "Live sync" workflow. Needs GITHUB_DISPATCH_TOKEN: a fine-grained token for
  * this repo only, with "Actions: read and write". Without it, does nothing.
  */
-async function startGithubSync(): Promise<void> {
+async function startGithubSync(): Promise<boolean> {
   const token = process.env.GITHUB_DISPATCH_TOKEN;
-  if (!token || Date.now() - (freshness.githubAt ?? 0) < START_GITHUB_EVERY_MS) return;
+  if (!token) return false;
+  if (Date.now() - (freshness.githubAt ?? 0) < START_GITHUB_EVERY_MS) return true;
   freshness.githubAt = Date.now();
   const repo = process.env.GITHUB_REPO || "FaysilAlshareef/xi-libyan-fantasy";
   const res = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/live-sync.yml/dispatches`, {
@@ -43,6 +45,7 @@ async function startGithubSync(): Promise<void> {
     signal: AbortSignal.timeout(10_000),
   });
   if (res.status !== 204) throw new Error(`Couldn't start the GitHub live sync: ${res.status} ${(await res.text()).slice(0, 200)}`);
+  return true;
 }
 
 async function log(kind: string, ok: boolean, message: string) {
@@ -150,14 +153,23 @@ export async function syncFinal(onlyGws?: number[], onlyEntries?: number[]): Pro
   return msg;
 }
 
-/** Live points for the current gameweek computed from player stats (FPL's own total lags). */
-export async function syncLive(gw: number): Promise<string> {
+export type LiveRun = { msg: string; changed: boolean; clock: MatchClock };
+
+/**
+ * Live points for the current gameweek computed from player stats (FPL's own total lags). Writes
+ * only the managers whose numbers moved, so running it every minute costs little when nothing did.
+ */
+async function runLive(gw: number): Promise<LiveRun> {
   const ids = await allEntryIds(gw);
   const seasonId = await sid();
-  const finals = await db.select({ id: schema.entryGameweeks.fplEntryId }).from(schema.entryGameweeks)
-    .where(and(eq(schema.entryGameweeks.seasonId, seasonId), eq(schema.entryGameweeks.gameweek, gw), eq(schema.entryGameweeks.isFinal, true)));
-  const finalIds = new Set(finals.map((f) => f.id));
-  const todo = ids.filter((id) => !finalIds.has(id));
+  const [rows, [state]] = await Promise.all([
+    db.select().from(schema.entryGameweeks)
+      .where(and(eq(schema.entryGameweeks.seasonId, seasonId), eq(schema.entryGameweeks.gameweek, gw))),
+    db.select().from(schema.gameweekState)
+      .where(and(eq(schema.gameweekState.seasonId, seasonId), eq(schema.gameweekState.gameweek, gw))),
+  ]);
+  const have = new Map(rows.map((r) => [r.fplEntryId, r]));
+  const todo = ids.filter((id) => !have.get(id)?.isFinal);
   const [picks, ctx] = await Promise.all([picksFor(todo, gw), buildLiveContext(gw)]);
   const now = new Date();
   const stmts = todo.flatMap((id) => {
@@ -166,6 +178,8 @@ export async function syncLive(gw: number): Promise<string> {
     const parsed = JSON.parse(p.picksJson) as FplPick[];
     const points = scorePicks(parsed, p.chip, ctx);
     const noChipPoints = p.chip && STRIPPABLE_CHIPS.has(p.chip) ? scorePicks(parsed, p.chip, ctx, true) : null;
+    const old = have.get(id);
+    if (old && old.points === points && old.noChipPoints === noChipPoints && old.transferCost === p.transferCost && old.chip === p.chip) return [];
     return [upsertEntryGw({
       seasonId, fplEntryId: id, gameweek: gw, points, noChipPoints, transferCost: p.transferCost,
       chip: p.chip, isFinal: false, syncedAt: now,
@@ -173,19 +187,26 @@ export async function syncLive(gw: number): Promise<string> {
   });
   if (stmts.length) await db.batch(stmts as [typeof stmts[number], ...typeof stmts]);
   // Once the last match is over the gameweek stops being live; FPL's official numbers replace these later.
+  const endedChanged = ctx.allFinished !== !!state?.endedAt;
   await setGwState(gw, { liveSyncedAt: now, endedAt: ctx.allFinished ? now : null });
-  const r = await recomputeAll();
-  const msg = `live GW${gw}: ${stmts.length} managers, ${r.fixtures} fixtures updated${ctx.allFinished ? ", all matches over" : ""}`;
-  await log("live", true, msg);
-  return msg;
+  // League scores only move when a manager's points did (or the gameweek just ended).
+  const r = stmts.length || endedChanged || !state ? await recomputeAll() : { fixtures: 0 };
+  const msg = `live GW${gw}: ${stmts.length} managers changed, ${r.fixtures} fixtures updated${ctx.allFinished ? ", all matches over" : ""}`;
+  const changed = stmts.length > 0 || r.fixtures > 0 || endedChanged;
+  if (changed) await log("live", true, msg);
+  return { msg, changed, clock: ctx.clock };
+}
+
+export async function syncLive(gw: number): Promise<string> {
+  return (await runLive(gw)).msg;
 }
 
 /**
- * One run of the live job (GitHub Actions, every 5 minutes): refreshes the current gameweek while
- * its matches are on, and promotes it to final once FPL confirms the data. Returns what it did,
- * or null when there was nothing to do.
+ * One round of the live job (scripts/live-sync.mts on GitHub Actions): refreshes the current
+ * gameweek's scores, or promotes it to final once FPL confirms the data. Returns what it did and
+ * where the matches stand (so the job knows when to go again), or null when the gameweek is done.
  */
-export async function liveTick(): Promise<string | null> {
+export async function liveTick(): Promise<LiveRun | null> {
   const boot = await getBootstrap(0);
   const cur = boot.events.find((e) => e.is_current);
   if (!cur || new Date(cur.deadline_time).getTime() > Date.now()) return null;
@@ -194,16 +215,18 @@ export async function liveTick(): Promise<string | null> {
     .where(and(eq(schema.gameweekState.seasonId, seasonId), eq(schema.gameweekState.gameweek, cur.id)));
   if (state?.finalSyncedAt) return null;
   if ((await allEntryIds(cur.id)).length === 0) return null;
-  if (cur.finished && cur.data_checked) return syncFinal([cur.id]);
+  if (cur.finished && cur.data_checked) {
+    return { msg: await syncFinal([cur.id]), changed: true, clock: { live: false, settling: false, nextKickoff: null } };
+  }
   // All matches over: nothing changes until FPL checks the data.
   if (state?.endedAt) return null;
-  return syncLive(cur.id);
+  return runLive(cur.id);
 }
 
 /**
- * Runs on public page loads, after the page is sent: while a gameweek is in play, starts the GitHub
- * live sync if scores are 7 minutes old, syncs here itself if they are 15 minutes old, and promotes
- * the gameweek to final once FPL confirms. Never throws.
+ * Runs on public page loads (and open pages' live checks), after the response is sent: while a
+ * match is on, starts the GitHub live sync if scores are 4 minutes old, syncs here itself if they
+ * are 15 minutes old, and gets the gameweek promoted to final once FPL confirms. Never throws.
  */
 export async function ensureFresh(): Promise<void> {
   // The check itself costs several database reads, so run it at most every 30 seconds per server.
@@ -219,16 +242,22 @@ export async function ensureFresh(): Promise<void> {
     if (state?.finalSyncedAt) return;
     if (await allEntryIds(cur.id).then((x) => x.length === 0)) return;
 
+    const github = () => startGithubSync().catch(async (e: Error) => {
+      await log("live", false, e.message).catch(() => {});
+      return false;
+    });
     if (cur.finished && cur.data_checked) {
-      await syncFinal([cur.id]);
+      // FPL's final numbers: one request per manager, so let GitHub do it when it can.
+      if (!(await github())) await syncFinal([cur.id]);
       return;
     }
     // All matches over: nothing changes until FPL checks the data, so stop polling.
     if (state?.endedAt) return;
+    // Between matches nothing changes either.
+    const clock = matchClock(await getFixturesCached(cur.id));
+    if (!clock.live && !clock.settling) return;
     const last = state?.liveSyncedAt?.getTime() ?? 0;
-    if (Date.now() - last >= START_GITHUB_AFTER_MS) {
-      await startGithubSync().catch((e: Error) => log("live", false, e.message).catch(() => {}));
-    }
+    if (Date.now() - last >= START_GITHUB_AFTER_MS) await github();
     if (Date.now() - last < LIVE_TTL_MS) return;
     // Claim the refresh so concurrent visitors don't all hit FPL.
     const claimed = await db.update(schema.gameweekState)

@@ -1,11 +1,12 @@
-# Live scores while a gameweek is in play: runs scripts/live-sync.mts here on GitHub (not on the
-# small site server), syncing every 5 minutes for up to 55 minutes per run, writing straight to the
-# Turso database and telling the site to reload its cache after each sync.
+# Live scores while a match is on: runs scripts/live-sync.mts here on GitHub (not on the small
+# site server), writing straight to the Turso database and telling the site to reload when anything
+# moved. Each run follows the real matches: a sync every minute while one is played, every 3 minutes
+# while FPL settles the bonus, and between matches it waits for the next kick-off or stops. It runs
+# for up to 55 minutes and, if a match is still on, starts the next run itself.
 #
-# Who starts it: the site, when scores are 7 minutes old (needs GITHUB_DISPATCH_TOKEN on the host),
-# because GitHub's schedule below is often hours late. The schedule stays as an extra. Outside a
-# gameweek a run only checks FPL and stops, plus one full run an hour so a finished gameweek is
-# promoted to FPL's final numbers. If neither starts, the site syncs itself after 15 minutes.
+# Who starts it: the site, when a match is on and scores are 4 minutes old (needs
+# GITHUB_DISPATCH_TOKEN on the host), because GitHub's schedule below is often hours late. The
+# schedule stays as an extra. If neither starts it, the site syncs itself after 15 minutes.
 #
 # Needs repo secrets TURSO_DATABASE_URL, TURSO_AUTH_TOKEN and CRON_SECRET (same as the host),
 # and the repo variable SITE_URL.
@@ -17,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       force:
-        description: Run the sync even if no gameweek looks live
+        description: Run the sync even if no match looks on
         type: boolean
         default: false
 
@@ -25,13 +26,18 @@ concurrency:
   group: live-sync
   cancel-in-progress: false
 
+permissions:
+  contents: read
+  # To start the next run while a match is still on.
+  actions: write
+
 jobs:
   sync:
     if: ${{ vars.SITE_URL != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 70
     steps:
-      - name: Is a gameweek in play?
+      - name: Is a match on?
         id: gate
         env:
           FORCE: ${{ inputs.force }}
@@ -39,19 +45,30 @@ jobs:
           python3 - <<'EOF' >> "$GITHUB_OUTPUT"
           import json, os, time, urllib.request
           from datetime import datetime, timezone
-          run, why = False, "no gameweek in play"
+          def get(path):
+              req = urllib.request.Request("https://fantasy.premierleague.com/api" + path, headers={"User-Agent": "Mozilla/5.0 (XI Libyan Fantasy live sync)"})
+              return json.load(urllib.request.urlopen(req, timeout=30))
+          def at(s):
+              return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp() if s else None
+          run, why = False, "no match on"
           if os.environ.get("FORCE") == "true":
               run, why = True, "forced"
           else:
               try:
-                  req = urllib.request.Request("https://fantasy.premierleague.com/api/bootstrap-static/", headers={"User-Agent": "Mozilla/5.0 (XI Libyan Fantasy live sync)"})
-                  events = json.load(urllib.request.urlopen(req, timeout=30))["events"]
-                  cur = next((e for e in events if e["is_current"]), None)
-                  started = cur and datetime.fromisoformat(cur["deadline_time"].replace("Z", "+00:00")) < datetime.now(timezone.utc)
-                  if started and not (cur["finished"] and cur["data_checked"]):
-                      run, why = True, f"GW{cur['id']} in play"
-                  elif started and time.gmtime().tm_min < 5:
-                      run, why = True, f"hourly check for GW{cur['id']} final numbers"
+                  cur = next((e for e in get("/bootstrap-static/")["events"] if e["is_current"]), None)
+                  now = time.time()
+                  if cur and at(cur["deadline_time"]) < now:
+                      # Same rules as matchClock in src/lib/fpl.ts: a match is "on" from kick-off until
+                      # about 4 hours later (bonus points land within an hour of the final whistle).
+                      fx = [f for f in get(f"/fixtures/?event={cur['id']}") if not f["finished"] and f["kickoff_time"]]
+                      on = [f for f in fx if 0 <= now - at(f["kickoff_time"]) < 4 * 3600]
+                      soon = [f for f in fx if 0 < at(f["kickoff_time"]) - now < 55 * 60]
+                      if on:
+                          run, why = True, f"GW{cur['id']}: a match is on"
+                      elif soon:
+                          run, why = True, f"GW{cur['id']}: kick-off within the hour"
+                      elif cur["finished"] and time.gmtime().tm_min < 5:
+                          run, why = True, f"hourly check for GW{cur['id']} final numbers"
               except Exception as e:
                   run, why = True, f"couldn't read FPL ({e}); let the sync decide"
           print(f"run={'true' if run else 'false'}")
@@ -71,6 +88,7 @@ jobs:
         if: steps.gate.outputs.run == 'true'
         run: npm ci --no-audit --no-fund
       - name: Sync live scores
+        id: sync
         if: steps.gate.outputs.run == 'true'
         env:
           TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
@@ -81,3 +99,9 @@ jobs:
         run: |
           if [ -z "$TURSO_DATABASE_URL" ]; then echo "::error::Add the TURSO_DATABASE_URL and TURSO_AUTH_TOKEN repo secrets"; exit 1; fi
           npx tsx --conditions=react-server scripts/live-sync.mts
+
+      - name: Start the next run
+        if: steps.sync.outputs.again == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run live-sync.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
