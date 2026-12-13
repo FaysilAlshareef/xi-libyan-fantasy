@@ -2,7 +2,8 @@
 # site server), writing straight to the Turso database and telling the site to reload when anything
 # moved. Each run follows the real matches: a sync every minute while one is played, every 3 minutes
 # while FPL settles the bonus, and between matches it waits for the next kick-off or stops. It runs
-# for up to 55 minutes and, if a match is still on, starts the next run itself.
+# for up to 55 minutes and, if a match is still on, starts the next run itself. Only one run goes at
+# a time; a run steps aside as soon as another is waiting (say after a code change).
 #
 # Who starts it: the site, when a match is on and scores are 4 minutes old (needs
 # GITHUB_DISPATCH_TOKEN on the host), because GitHub's schedule below is often hours late. The
@@ -96,6 +97,8 @@ jobs:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           SITE_URL: ${{ vars.SITE_URL }}
           LOOP_MINUTES: 55
+          # To notice a newer run waiting behind this one and hand over to it.
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           if [ -z "$TURSO_DATABASE_URL" ]; then echo "::error::Add the TURSO_DATABASE_URL and TURSO_AUTH_TOKEN repo secrets"; exit 1; fi
           npx tsx --conditions=react-server scripts/live-sync.mts
