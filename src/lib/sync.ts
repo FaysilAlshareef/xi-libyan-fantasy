@@ -12,11 +12,38 @@ import { currentSeason } from "./season";
 // Cached: it is read on every match page and live check; changing the season clears the cache.
 const sid = async () => (await memo("season:current", currentSeason)).id;
 
-// The live sync runs from GitHub Actions every 5 minutes (scripts/live-sync.mts). Page loads only
-// step in, in the background, if it hasn't run for this long (GitHub's schedule can be late).
+// The live sync runs on GitHub Actions (scripts/live-sync.mts), which syncs every 5 minutes for
+// about an hour per run. GitHub's own schedule is often hours late, so page loads start a run
+// when scores are this old (one cheap API call; the work stays off this small server)...
+const START_GITHUB_AFTER_MS = 7 * 60_000;
+// ...at most this often, so a run that is still starting isn't asked for twice...
+const START_GITHUB_EVERY_MS = 10 * 60_000;
+// ...and only if that fails too do page loads sync here, in the background.
 const LIVE_TTL_MS = 15 * 60_000;
 const FRESH_CHECK_MS = 30_000;
-const freshness = ((globalThis as unknown as { __freshness?: { checkedAt?: number } }).__freshness ??= {});
+const freshness = ((globalThis as unknown as { __freshness?: { checkedAt?: number; githubAt?: number } }).__freshness ??= {});
+
+/**
+ * Starts the GitHub "Live sync" workflow. Needs GITHUB_DISPATCH_TOKEN: a fine-grained token for
+ * this repo only, with "Actions: read and write". Without it, does nothing.
+ */
+async function startGithubSync(): Promise<void> {
+  const token = process.env.GITHUB_DISPATCH_TOKEN;
+  if (!token || Date.now() - (freshness.githubAt ?? 0) < START_GITHUB_EVERY_MS) return;
+  freshness.githubAt = Date.now();
+  const repo = process.env.GITHUB_REPO || "FaysilAlshareef/xi-libyan-fantasy";
+  const res = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/live-sync.yml/dispatches`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+    },
+    body: JSON.stringify({ ref: "master" }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (res.status !== 204) throw new Error(`Couldn't start the GitHub live sync: ${res.status} ${(await res.text()).slice(0, 200)}`);
+}
 
 async function log(kind: string, ok: boolean, message: string) {
   await db.insert(schema.syncLog).values({ kind, ok, message: message.slice(0, 1000) });
@@ -174,8 +201,9 @@ export async function liveTick(): Promise<string | null> {
 }
 
 /**
- * Backstop on public page loads, run after the page is sent: refreshes the current gameweek only
- * if the live job hasn't for 15 minutes, and promotes it to final once FPL confirms. Never throws.
+ * Runs on public page loads, after the page is sent: while a gameweek is in play, starts the GitHub
+ * live sync if scores are 7 minutes old, syncs here itself if they are 15 minutes old, and promotes
+ * the gameweek to final once FPL confirms. Never throws.
  */
 export async function ensureFresh(): Promise<void> {
   // The check itself costs several database reads, so run it at most every 30 seconds per server.
@@ -198,6 +226,9 @@ export async function ensureFresh(): Promise<void> {
     // All matches over: nothing changes until FPL checks the data, so stop polling.
     if (state?.endedAt) return;
     const last = state?.liveSyncedAt?.getTime() ?? 0;
+    if (Date.now() - last >= START_GITHUB_AFTER_MS) {
+      await startGithubSync().catch((e: Error) => log("live", false, e.message).catch(() => {}));
+    }
     if (Date.now() - last < LIVE_TTL_MS) return;
     // Claim the refresh so concurrent visitors don't all hit FPL.
     const claimed = await db.update(schema.gameweekState)

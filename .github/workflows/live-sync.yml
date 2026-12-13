@@ -1,11 +1,14 @@
-# Live scores every 5 minutes while a gameweek is in play: runs scripts/live-sync.mts here on
-# GitHub (not on the small site server), writing straight to the Turso database, then tells the
-# site to reload its cache. Outside a gameweek it only checks FPL and stops, plus one full run an
-# hour so a finished gameweek is promoted to FPL's final numbers.
+# Live scores while a gameweek is in play: runs scripts/live-sync.mts here on GitHub (not on the
+# small site server), syncing every 5 minutes for up to 55 minutes per run, writing straight to the
+# Turso database and telling the site to reload its cache after each sync.
+#
+# Who starts it: the site, when scores are 7 minutes old (needs GITHUB_DISPATCH_TOKEN on the host),
+# because GitHub's schedule below is often hours late. The schedule stays as an extra. Outside a
+# gameweek a run only checks FPL and stops, plus one full run an hour so a finished gameweek is
+# promoted to FPL's final numbers. If neither starts, the site syncs itself after 15 minutes.
 #
 # Needs repo secrets TURSO_DATABASE_URL, TURSO_AUTH_TOKEN and CRON_SECRET (same as the host),
-# and the repo variable SITE_URL. GitHub may start scheduled runs a few minutes late; the site
-# covers for it on its own if no sync has landed for 15 minutes.
+# and the repo variable SITE_URL.
 name: Live sync
 
 on:
@@ -26,7 +29,7 @@ jobs:
   sync:
     if: ${{ vars.SITE_URL != '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 70
     steps:
       - name: Is a gameweek in play?
         id: gate
@@ -74,6 +77,7 @@ jobs:
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           SITE_URL: ${{ vars.SITE_URL }}
+          LOOP_MINUTES: 55
         run: |
           if [ -z "$TURSO_DATABASE_URL" ]; then echo "::error::Add the TURSO_DATABASE_URL and TURSO_AUTH_TOKEN repo secrets"; exit 1; fi
           npx tsx --conditions=react-server scripts/live-sync.mts
