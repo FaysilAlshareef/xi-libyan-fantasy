@@ -21,6 +21,8 @@ admins manage teams, managers, competitions, stages, fixtures and deductions.
 - **Transfer-hit limits** (`src/lib/hits.ts`): a team may take 16 points of hits per gameweek (12 in rounds 29 and 30 of a
   league group stage). Above that, automatically: league tables lose 9 points, then 15, and the third offence removes the team
   once an admin confirms it; a cup group match is lost; in a knockout the team is out. Admins can cancel a violation in **Deductions**.
+- **Suggestions page** (`src/lib/suggest-core.ts`, `/suggestions`): captain and transfer ideas for a manager against the next
+  opponent, from public FPL data only (squads as of the last deadline). Points estimates are a guide; changes are made on FPL.
 - **Removed team:** leaves every table, and its matches stop counting. **Removed manager:** stops counting from a chosen gameweek,
   so earlier results don't change.
 

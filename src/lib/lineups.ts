@@ -25,17 +25,24 @@ async function squads(seasonId: number, entryIds: number[], gw: number): Promise
     return new Map(rows.map((r) => [r.fplEntryId, { picks: JSON.parse(r.picksJson) as FplPick[], chip: r.chip }]));
   });
   let all = await load();
+  // Another page may be fetching one of these squads right now: wait for it instead of showing it as missing.
+  const busy = entryIds.flatMap((id) => (all.has(id) ? [] : (fetching.get(`${gw}:${id}`) ?? [])));
   // Ask FPL at most every 2 minutes for a squad it didn't have (it opens them a while after the
   // deadline; a manager may also have no team that week).
   const missing = entryIds.filter((id) => !all.has(id) && Date.now() - (asked.get(`${gw}:${id}`) ?? 0) > 2 * 60_000);
   if (missing.length) {
     for (const id of missing) asked.set(`${gw}:${id}`, Date.now());
-    const fetched = await picksFor(missing, gw);
-    if (fetched.size) { forget(key); all = await load(); }
+    const run = picksFor(missing, gw).then((x) => { if (x.size) forget(key); });
+    for (const id of missing) fetching.set(`${gw}:${id}`, run);
+    const done = () => { for (const id of missing) fetching.delete(`${gw}:${id}`); };
+    run.then(done, done);
+    busy.push(run);
   }
+  if (busy.length) { await Promise.all(busy); all = await load(); }
   return all;
 }
 const asked = new Map<string, number>();
+const fetching = new Map<string, Promise<void>>();
 
 /** Player stats per gameweek, shared by every match page; re-read every minute until all its matches are over. */
 const ctxCache = new Map<number, { at: number; ttl: number; ctx: Promise<LiveContext> }>();

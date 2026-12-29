@@ -22,7 +22,7 @@ export default async function PublicLayout({ children }: LayoutProps<"/">) {
         <div className="mx-auto flex max-w-6xl items-center gap-2 px-4 py-2.5 sm:gap-4">
           <Link href="/" className="flex items-center gap-2 shrink-0" dir="ltr">
             <BrandMark size={30} />
-            <span className="hidden sm:block font-display text-lg font-bold tracking-[0.18em]">XI LIBYAN FANTASY</span>
+            <span className="hidden sm:block lg:hidden xl:block font-display text-lg font-bold tracking-[0.18em]">XI LIBYAN FANTASY</span>
           </Link>
           <NavLinks
             items={[
@@ -32,6 +32,7 @@ export default async function PublicLayout({ children }: LayoutProps<"/">) {
               { href: "/teams", label: t("nav.teams") },
               { href: "/players", label: t("nav.players") },
               { href: "/mercato", label: t("nav.mercato") },
+              { href: "/suggestions", label: t("nav.suggestions") },
               { href: "/compare", label: t("nav.compare") },
             ]}
           />

@@ -84,7 +84,10 @@ export default async function TeamPage({ params }: PageProps<"/teams/[id]">) {
       <ViolationNotes w={w} violations={w.violations.filter((v) => v.teamId === id && !v.waived)} />
 
       <section className="flex flex-col gap-3">
-        <h2 className="font-display text-2xl font-bold uppercase tracking-wide">{t("team.managers")}</h2>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="font-display text-2xl font-bold uppercase tracking-wide">{t("team.managers")}</h2>
+          {active.length > 0 && !team.removed && <Link href={`/suggestions?t=${id}`} className="text-sm text-neon hover:underline">{t("c.next", { label: t("sg.title") })}</Link>}
+        </div>
         <div className="grid gap-3 sm:grid-cols-3">
           {members.map((m) => {
             const season = gws.reduce((sum, gw) => {

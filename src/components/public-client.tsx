@@ -20,7 +20,7 @@ export function NavLinks({ items }: { items: NavItem[] }) {
   const { t } = useI18n();
   return (
     <>
-      <nav className="no-scrollbar hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto text-sm md:flex" aria-label={t("nav.main")}>
+      <nav className="no-scrollbar hidden min-w-0 flex-1 items-center gap-0.5 overflow-x-auto text-sm lg:flex" aria-label={t("nav.main")}>
         {items.map((n) => {
           const active = isActive(path, n.href);
           return (
@@ -28,10 +28,10 @@ export function NavLinks({ items }: { items: NavItem[] }) {
               key={n.href}
               href={n.href}
               aria-current={active ? "page" : undefined}
-              className={`relative whitespace-nowrap rounded-md px-3 pb-2 pt-1.5 transition-colors ${active ? "text-neon" : "text-muted hover:bg-white/5 hover:text-text"}`}
+              className={`relative whitespace-nowrap rounded-md px-2 pb-2 pt-1.5 transition-colors xl:px-2.5 ${active ? "text-neon" : "text-muted hover:bg-white/5 hover:text-text"}`}
             >
               {n.label}
-              {active && <span className="absolute inset-x-3 bottom-0 h-0.5 rounded bg-neon shadow-[0_0_8px_var(--neon)]" />}
+              {active && <span className="absolute inset-x-2 bottom-0 h-0.5 rounded bg-neon shadow-[0_0_8px_var(--neon)]" />}
             </Link>
           );
         })}
@@ -57,7 +57,7 @@ function MobileMenu({ items }: { items: NavItem[] }) {
   }, [open]);
 
   return (
-    <div className="flex min-w-0 flex-1 justify-end md:hidden">
+    <div className="flex min-w-0 flex-1 justify-end lg:hidden">
       <button
         type="button"
         aria-expanded={open}

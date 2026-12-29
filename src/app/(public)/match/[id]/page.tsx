@@ -96,6 +96,9 @@ export default async function MatchPage({ params }: PageProps<"/match/[id]">) {
       {home && away && (
         <div className="-mt-4 text-center">
           <Link href={`/compare?a=${home.id}&b=${away.id}`} className="text-sm text-neon hover:underline">{t("c.next", { label: t("cmp.thisMatch") })}</Link>
+          {f.status === "scheduled" && !waitingForKickoff && w.season.isCurrent && (
+            <Link href={`/suggestions?f=${f.id}`} className="ms-4 text-sm text-neon hover:underline">{t("c.next", { label: t("sg.forMatch") })}</Link>
+          )}
         </div>
       )}
       {!stage.countChips && (

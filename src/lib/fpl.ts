@@ -61,7 +61,13 @@ export type FplEvent = {
   finished: boolean;
   data_checked: boolean;
 };
-export type FplElement = { id: number; team: number; element_type: number; web_name: string };
+export type FplElement = {
+  id: number; team: number; element_type: number; web_name: string;
+  /** a = available, d = doubtful, i = injured, s = suspended, u = left the league, n = can't play this one. */
+  status: string; news: string; chance_of_playing_next_round: number | null;
+  /** Price in tenths of a million. */
+  now_cost: number; total_points: number; points_per_game: string; minutes: number;
+};
 export type Bootstrap = { events: FplEvent[]; elements: FplElement[]; teams: { id: number; short_name: string; name: string; code: number }[] };
 
 export type FplPick = {
@@ -105,6 +111,9 @@ export type FplFixture = {
   finished: boolean;
   finished_provisional: boolean;
   kickoff_time: string | null;
+  /** FPL's difficulty of the match for each side, 1 (easy) to 5 (hard). */
+  team_h_difficulty?: number;
+  team_a_difficulty?: number;
 };
 
 /** Where a gameweek's real matches stand right now. */
@@ -151,7 +160,9 @@ export async function getBootstrap(maxAgeMs = 10 * 60_000): Promise<Bootstrap> {
     events: raw.events.map(({ id, name, deadline_time, is_current, is_next, finished, data_checked }) => ({
       id, name, deadline_time, is_current, is_next, finished, data_checked,
     })),
-    elements: raw.elements.map(({ id, team, element_type, web_name }) => ({ id, team, element_type, web_name })),
+    elements: raw.elements.map(({ id, team, element_type, web_name, status, news, chance_of_playing_next_round, now_cost, total_points, points_per_game, minutes }) => ({
+      id, team, element_type, web_name, status, news, chance_of_playing_next_round, now_cost, total_points, points_per_game, minutes,
+    })),
     teams: raw.teams.map(({ id, short_name, name, code }) => ({ id, short_name, name, code })),
   };
   bootstrapCache = { at: Date.now(), data };
