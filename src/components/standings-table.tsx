@@ -2,7 +2,7 @@ import type { Zone } from "@/db/schema";
 import type { TableRow } from "@/lib/standings";
 import type { T } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n-server";
-import { groupTableWithMovement, type World } from "@/lib/world";
+import { expulsions, groupTableWithMovement, type World } from "@/lib/world";
 import { Crest, LiveBadge, Pad2, TeamLink } from "./ui";
 
 const zoneColor: Record<Zone["color"], string> = {
@@ -82,6 +82,7 @@ function Row({ w, r, pos, move, zone, t }: { w: World; r: TableRow; pos: number;
       <span className="flex min-w-0 items-center gap-2 ps-1">
         <Crest team={team} size={28} />
         <TeamLink team={team} className="truncate text-xl font-bold sm:text-2xl" />
+        {expulsions(w.violations).has(r.teamId) && <span className="rounded bg-danger/20 px-1.5 text-[10px] text-danger">{t("c.removed")}</span>}
       </span>
       <span className="text-center text-xs font-bold tabular-nums">
         {move > 0 ? <span className="text-green">▲{move}</span> : move < 0 ? <span className="text-danger">▼{-move}</span> : <span className="text-muted">●</span>}

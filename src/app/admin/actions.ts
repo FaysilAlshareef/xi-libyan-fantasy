@@ -833,6 +833,24 @@ export async function deletePenalty(fd: FormData) {
   });
 }
 
+/** Cancel (or restore) an automatic transfer-hit violation; scores and tables are recalculated after. */
+export async function setViolationWaived(fd: FormData) {
+  const waived = bool(fd, "waived");
+  return guarded(fd, waived ? "act.waiveViolation" : "act.restoreViolation", async ({ t }) => {
+    const [v] = await db.update(schema.hitViolations).set({ waived }).where(eq(schema.hitViolations.id, num(fd, "id")!)).returning();
+    return v ? t("hv.over", { team: await teamLabel(v.teamId), hits: v.hits, limit: v.limit }) + ` · ${t("c.gw", { n: v.gameweek })}` : "";
+  });
+}
+
+/** Confirm (or undo) removing a team after its third offence. */
+export async function setExpulsion(fd: FormData) {
+  const confirmed = bool(fd, "confirmed");
+  return guarded(fd, confirmed ? "act.confirmExpel" : "act.undoExpel", async ({ t }) => {
+    const [v] = await db.update(schema.hitViolations).set({ confirmed }).where(eq(schema.hitViolations.id, num(fd, "id")!)).returning();
+    return v ? `${await teamLabel(v.teamId)} · ${t("c.gw", { n: v.gameweek })}` : "";
+  });
+}
+
 export async function clearSyncLog(fd: FormData) {
   return guarded(fd, "act.clearSyncLog", async ({ t }) => {
     await db.delete(schema.syncLog).where(and(eq(schema.syncLog.ok, true)));

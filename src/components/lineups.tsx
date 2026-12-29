@@ -119,7 +119,7 @@ export async function LineupCard({ lineup, team, gw, open = false }: { lineup: M
             {lineup.member.fplEntryId > 0 && <Link href={`/players/${lineup.member.fplEntryId}`} className="text-neon/80 hover:text-neon">{t("pl.card")}</Link>}
           </div>
         </div>
-        <span className="font-display text-2xl font-bold tabular-nums group-open:hidden">{total}</span>
+        <span dir="ltr" className="font-display text-2xl font-bold tabular-nums group-open:hidden">{total}</span>
       </summary>
       <div className="px-2 pb-3">
         <LineupShot fileName={file}>
@@ -145,7 +145,7 @@ export async function LineupCard({ lineup, team, gw, open = false }: { lineup: M
               </div>
               <div className="xi-share-points flex min-w-[5.2rem] flex-col items-center justify-center px-3">
                 <span className="text-[9px] font-extrabold uppercase tracking-[0.2em]">{t("lu.pts")}</span>
-                <span className="font-display text-4xl font-black leading-none tabular-nums">{total}</span>
+                <span dir="ltr" className="font-display text-4xl font-black leading-none tabular-nums">{total}</span>
               </div>
             </div>
             {/* pitch */}

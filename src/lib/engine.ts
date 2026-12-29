@@ -3,6 +3,7 @@ import { db, schema } from "@/db";
 import type { Fixture, Member } from "@/db/schema";
 import { dataChanged } from "./cache";
 import { countedPoints, inheritedChips } from "./chips";
+import { applyHitRules, violationKey } from "./hits";
 import { fixtureSide, loadWorld, resolveSource, type World } from "./world";
 
 type EntryRow = typeof schema.entryGameweeks.$inferSelect;
@@ -56,6 +57,7 @@ export async function recomputeAll(seasonId?: number): Promise<{ fixtures: numbe
 
   const changedFixtures = new Map<number, Fixture>();
   const changedTies = new Set<number>();
+  const oldViolations = w.violations;
 
   for (let pass = 0; pass < 6; pass++) {
     // 1. scores
@@ -74,7 +76,9 @@ export async function recomputeAll(seasonId?: number): Promise<{ fixtures: numbe
         changedFixtures.set(f.id, f);
       }
     }
-    // 2. knockout slots
+    // 2. transfer-hit limits: league points off, matches lost by rule
+    w.violations = applyHitRules(w, entries, (f) => changedFixtures.set(f.id, f));
+    // 3. knockout slots
     let tieChanged = false;
     for (const t of w.ties) {
       const a = t.sourceA ? resolveSource(w, t.sourceA) : t.teamAId;
@@ -93,7 +97,7 @@ export async function recomputeAll(seasonId?: number): Promise<{ fixtures: numbe
     if (!tieChanged) break;
   }
 
-  // 3. freeze line-ups of finished matches, so later transfers never change them.
+  // 4. freeze line-ups of finished matches, so later transfers never change them.
   //    A line-up is dropped again if the match stops being final or a knockout slot changes team.
   const newLineups: (typeof schema.fixtureLineups.$inferInsert)[] = [];
   const staleLineups: { fixtureId: number; teamId: number }[] = [];
@@ -114,12 +118,26 @@ export async function recomputeAll(seasonId?: number): Promise<{ fixtures: numbe
   }
 
   const now = new Date();
+  const kept = new Set(w.violations.map(violationKey));
+  const same = new Map(oldViolations.map((v) => [violationKey(v), v]));
+  const newViolations = w.violations.filter((v) => {
+    const old = same.get(violationKey(v));
+    return !old || old.hits !== v.hits || old.limit !== v.limit || old.effect !== v.effect || old.number !== v.number || old.points !== v.points || old.stageId !== v.stageId;
+  });
   const stmts = [
+    ...oldViolations.filter((v) => !kept.has(violationKey(v))).map((v) => db.delete(schema.hitViolations).where(eq(schema.hitViolations.id, v.id))),
+    ...newViolations.map((v) => {
+      // The admin's decision (waived, confirmed) is never written here.
+      const set = { hits: v.hits, limit: v.limit, effect: v.effect, number: v.number, points: v.points, stageId: v.stageId };
+      return db.insert(schema.hitViolations)
+        .values({ ...set, seasonId: v.seasonId, teamId: v.teamId, gameweek: v.gameweek, competitionId: v.competitionId })
+        .onConflictDoUpdate({ target: [schema.hitViolations.teamId, schema.hitViolations.gameweek, schema.hitViolations.competitionId], set });
+    }),
     ...staleLineups.map((x) => db.delete(schema.fixtureLineups).where(and(eq(schema.fixtureLineups.fixtureId, x.fixtureId), eq(schema.fixtureLineups.teamId, x.teamId)))),
     ...chunk(newLineups, 50).map((rows) => db.insert(schema.fixtureLineups).values(rows).onConflictDoNothing()),
     ...[...changedFixtures.values()].map((f) =>
       db.update(schema.fixtures)
-        .set({ homeTeamId: f.homeTeamId, awayTeamId: f.awayTeamId, homeScore: f.homeScore, awayScore: f.awayScore, status: f.status, updatedAt: now })
+        .set({ homeTeamId: f.homeTeamId, awayTeamId: f.awayTeamId, homeScore: f.homeScore, awayScore: f.awayScore, status: f.status, forfeit: f.forfeit, updatedAt: now })
         .where(eq(schema.fixtures.id, f.id)),
     ),
     ...[...changedTies].map((id) => {

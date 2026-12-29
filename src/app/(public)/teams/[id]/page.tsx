@@ -9,6 +9,8 @@ import { countedPoints, inheritedChips } from "@/lib/chips";
 import { currentGameweek, favoriteTeamId, nextDeadline, getPublicWorld, seasonEntryRows, sortMembers } from "@/lib/view";
 import { memberActive } from "@/lib/engine";
 import { lbl, nm, type TKey } from "@/lib/i18n";
+import { ViolationNotes } from "@/components/violations";
+import { matchResult } from "@/lib/standings";
 import { getI18n } from "@/lib/i18n-server";
 
 export async function generateMetadata({ params }: PageProps<"/teams/[id]">) {
@@ -55,9 +57,8 @@ export default async function TeamPage({ params }: PageProps<"/teams/[id]">) {
   let won = 0, drawn = 0, lost = 0;
   for (const { f } of fixtures) {
     if (f.status !== "final" || f.homeScore === null || f.awayScore === null) continue;
-    const mine = f.homeTeamId === id ? f.homeScore : f.awayScore;
-    const theirs = f.homeTeamId === id ? f.awayScore : f.homeScore;
-    if (mine > theirs) won++; else if (mine < theirs) lost++; else drawn++;
+    const res = matchResult(f, id);
+    if (res === "W") won++; else if (res === "L") lost++; else drawn++;
   }
 
   return (
@@ -79,6 +80,8 @@ export default async function TeamPage({ params }: PageProps<"/teams/[id]">) {
           ))}
         </div>
       </section>
+
+      <ViolationNotes w={w} violations={w.violations.filter((v) => v.teamId === id && !v.waived)} />
 
       <section className="flex flex-col gap-3">
         <h2 className="font-display text-2xl font-bold uppercase tracking-wide">{t("team.managers")}</h2>
@@ -136,7 +139,7 @@ export default async function TeamPage({ params }: PageProps<"/teams/[id]">) {
               const opp = oppId ? w.teamById.get(oppId) : null;
               const mine = f.homeTeamId === id ? f.homeScore : f.awayScore;
               const theirs = f.homeTeamId === id ? f.awayScore : f.homeScore;
-              const res = mine === null || theirs === null ? null : mine > theirs ? "W" : mine < theirs ? "L" : "D";
+              const res = matchResult(f, id);
               return (
                 <div key={f.id} className="flex items-center gap-3 px-3 py-2 text-sm">
                   <Link href={`/gw/${round.gameweek}`} className="w-14 text-muted hover:text-neon">{t("c.gw", { n: round.gameweek })}</Link>

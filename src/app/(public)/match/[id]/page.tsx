@@ -4,11 +4,13 @@ import type { schema } from "@/db";
 import type { Team } from "@/db/schema";
 import { LiveRefresh } from "@/components/public-client";
 import { LineupCard, PlayerDiff } from "@/components/lineups";
+import { ViolationNotes } from "@/components/violations";
+import { matchResult, matchWinner } from "@/lib/standings";
 import { Crest, Heading, LiveBadge } from "@/components/ui";
 import { STRIPPABLE_CHIPS } from "@/lib/fpl";
 import { lineupsFor, playerDiff } from "@/lib/lineups";
 import { deadlinePassed, getPublicWorld, liveInfo, seasonEntryRows, sortMembers } from "@/lib/view";
-import { fixtureSide, tieResult, type World } from "@/lib/world";
+import { fixtureSide, fixtureViolations, tieResult, type World } from "@/lib/world";
 import { ScoreText } from "@/components/match-table";
 import { lbl, nm, type Locale, type T, type TKey } from "@/lib/i18n";
 import { inheritedChips } from "@/lib/chips";
@@ -42,7 +44,9 @@ export default async function MatchPage({ params }: PageProps<"/match/[id]">) {
   const rows = allRows.filter((r) => r.gameweek === gw && memberIds.has(r.fplEntryId));
   const rowByEntry = new Map(rows.map((r) => [r.fplEntryId, r]));
   const hasScore = f.homeScore !== null && f.awayScore !== null;
-  const winner = hasScore ? (f.homeScore! > f.awayScore! ? home : f.awayScore! > f.homeScore! ? away : null) : undefined;
+  const winnerId = matchWinner(f);
+  const winner = winnerId === undefined ? undefined : winnerId === null ? null : winnerId === f.homeTeamId ? home : away;
+  const violations = fixtureViolations(w, f);
   const tie = f.tieId ? w.tieById.get(f.tieId) : null;
   const agg = tie ? tieResult(w, tie.id) : null;
   const { live, syncedAt } = liveInfo(w, gw);
@@ -74,8 +78,9 @@ export default async function MatchPage({ params }: PageProps<"/match/[id]">) {
               {hasScore ? <ScoreText home={f.homeScore} away={f.awayScore} locale={locale} /> : <span className="text-3xl text-muted">{t("c.vs")}</span>}
             </div>
             {f.status === "live" ? <LiveBadge /> : f.status === "final" ? (
-              <span className="winner-pill rounded-full px-3 py-0.5 font-display text-sm font-bold tracking-widest">{winner ? t("c.win", { team: winner.short }) : t("c.draw")}</span>
+              <span className="winner-pill rounded-full px-3 py-0.5 font-display text-sm font-bold tracking-widest">{winner ? t("c.win", { team: winner.short }) : f.forfeit ? t("hv.bothLost") : t("c.draw")}</span>
             ) : <span className="text-xs uppercase tracking-widest text-muted">{t("c.upcoming")}</span>}
+            {f.forfeit && f.forfeit !== "both" && <span className="text-xs font-bold text-amber">{t("hv.byRule")}</span>}
             {agg && tie && (
               <span className="text-xs text-muted">{t("ko.aggregateLabel")}{" "}
                 <ScoreText locale={locale} home={f.homeTeamId === tie.teamAId ? agg.aggA : agg.aggB} away={f.homeTeamId === tie.teamAId ? agg.aggB : agg.aggA} />
@@ -87,6 +92,7 @@ export default async function MatchPage({ params }: PageProps<"/match/[id]">) {
       </section>
 
       <LiveRefresh live={live} syncedAt={syncedAt} />
+      <ViolationNotes w={w} violations={violations} />
       {home && away && (
         <div className="-mt-4 text-center">
           <Link href={`/compare?a=${home.id}&b=${away.id}`} className="text-sm text-neon hover:underline">{t("c.next", { label: t("cmp.thisMatch") })}</Link>
@@ -162,7 +168,7 @@ function TeamBreakdown({ w, team, gw, t, countChips, competitionId, members, row
       <div className="flex items-center gap-3 border-b border-line/20 bg-white/[0.03] px-4 py-3">
         <Crest team={team} size={28} />
         <span className="font-display text-xl font-bold">{team.short}</span>
-        <span className="ms-auto font-display text-2xl font-bold tabular-nums">{score ?? "–"}</span>
+        <span dir="ltr" className="ms-auto font-display text-2xl font-bold tabular-nums">{score ?? "–"}</span>
       </div>
       <ul className="divide-y divide-line/15">
         {members.map((m) => {
@@ -193,7 +199,7 @@ function TeamBreakdown({ w, team, gw, t, countChips, competitionId, members, row
                 </div>
               </div>
               <div className="text-end font-display text-2xl font-bold tabular-nums">
-                {r ? used! - r.transferCost : "–"}
+                <bdi dir="ltr">{r ? used! - r.transferCost : "–"}</bdi>
                 {stripped && <div className="text-[10px] font-normal text-muted">{t("match.was", { n: r!.points - r!.transferCost })}</div>}
               </div>
             </li>
@@ -217,9 +223,8 @@ function HeadToHead({ home, away, rows, seasonId, t, locale }: {
 }) {
   let w = 0, d = 0, l = 0;
   for (const { f } of rows) {
-    const mine = f.homeTeamId === home.id ? f.homeScore! : f.awayScore!;
-    const theirs = f.homeTeamId === home.id ? f.awayScore! : f.homeScore!;
-    if (mine > theirs) w++; else if (mine < theirs) l++; else d++;
+    const res = matchResult(f, home.id);
+    if (res === "W") w++; else if (res === "L") l++; else d++;
   }
   return (
     <section className="flex flex-col gap-4">
@@ -238,9 +243,9 @@ function HeadToHead({ home, away, rows, seasonId, t, locale }: {
               <span className="w-20 shrink-0 text-xs text-muted">{season.name}</span>
               <span className="hidden min-w-0 flex-1 truncate text-xs text-muted sm:block">{nm(locale, comp)} · {lbl(locale, round)}</span>
               <span className="flex flex-1 items-center justify-end gap-2 font-display text-lg font-bold sm:flex-none">
-                <span className={f.homeScore! > f.awayScore! ? "text-win" : ""}>{h.short}</span>
-                <span className="tabular-nums">{f.homeScore}</span><span className="text-muted">:</span><span className="tabular-nums">{f.awayScore}</span>
-                <span className={f.awayScore! > f.homeScore! ? "text-win" : ""}>{a.short}</span>
+                <span className={matchWinner(f) === h.id ? "text-win" : ""}>{h.short}</span>
+                <span dir="ltr" className="tabular-nums">{f.homeScore}</span><span className="text-muted">:</span><span dir="ltr" className="tabular-nums">{f.awayScore}</span>
+                <span className={matchWinner(f) === a.id ? "text-win" : ""}>{a.short}</span>
               </span>
             </>
           );

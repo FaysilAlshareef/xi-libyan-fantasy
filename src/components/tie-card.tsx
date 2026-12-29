@@ -12,7 +12,9 @@ export async function TieCard({ w, tie }: { w: World; tie: Tie }) {
   const a = tie.teamAId ? w.teamById.get(tie.teamAId) : null;
   const b = tie.teamBId ? w.teamById.get(tie.teamBId) : null;
   const hasAgg = legs.some((f) => f.homeScore !== null);
-  const level = legs.length > 0 && legs.every((f) => f.status === "final") && r.aggA === r.aggB && !tie.winnerOverrideTeamId;
+  // Level on aggregate, or both sides lost by rule: the committee decides.
+  const level = legs.length > 0 && legs.every((f) => f.status === "final") && !r.decided;
+  const byRule = legs.some((f) => f.forfeit);
 
   return (
     <div className="panel p-4">
@@ -43,7 +45,7 @@ export async function TieCard({ w, tie }: { w: World; tie: Tie }) {
               </span>
             );
           })}
-          {tie.winnerOverrideTeamId && <span className="text-amber">{t("ko.committee")}</span>}
+          {tie.winnerOverrideTeamId ? <span className="text-amber">{t("ko.committee")}</span> : byRule && <span className="text-amber">{t("hv.byRule")}</span>}
         </div>
       )}
     </div>
@@ -60,7 +62,7 @@ function Side({ team, placeholder, agg, won, decided, hasAgg }: {
         <TeamLink team={team} className={`font-display text-2xl font-bold ${won ? "text-win" : ""}`} />
         {!team && <div className="truncate text-xs text-muted">{placeholder}</div>}
       </div>
-      {hasAgg && <span className={`font-display text-2xl font-bold tabular-nums ${won ? "text-win" : ""}`}>{agg}</span>}
+      {hasAgg && <span dir="ltr" className={`font-display text-2xl font-bold tabular-nums ${won ? "text-win" : ""}`}>{agg}</span>}
     </div>
   );
 }

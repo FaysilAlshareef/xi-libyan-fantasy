@@ -18,6 +18,9 @@ admins manage teams, managers, competitions, stages, fixtures and deductions.
 - **Knockouts:** single- or two-legged ties, decided on aggregate. Level ties wait for a committee decision in the admin.
   A tie's sides can be **qualifiers** that fill in automatically, e.g. `Group A · 12th`, `Winner · Cup Final` or the league champion.
   That covers the play-out (12th/13th of both groups), the cup play-off, R16→Final and the Super Cup.
+- **Transfer-hit limits** (`src/lib/hits.ts`): a team may take 16 points of hits per gameweek (12 in rounds 29 and 30 of a
+  league group stage). Above that, automatically: league tables lose 9 points, then 15, and the third offence removes the team
+  once an admin confirms it; a cup group match is lost; in a knockout the team is out. Admins can cancel a violation in **Deductions**.
 - **Removed team:** leaves every table, and its matches stop counting. **Removed manager:** stops counting from a chosen gameweek,
   so earlier results don't change.
 

@@ -2,7 +2,9 @@ import Link from "next/link";
 import type { Fixture, Team } from "@/db/schema";
 import { lbl, type Locale, type T } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n-server";
+import { matchWinner } from "@/lib/standings";
 import { sourceLabel, type World } from "@/lib/world";
+import { MatchRuleNotes } from "./violations";
 import { Crest, LiveBadge, Pad2, TeamLink, WinnerPill } from "./ui";
 
 /** "home : away" laid out to match the row: in RTL the home team sits on the right. */
@@ -25,7 +27,10 @@ export async function MatchTable({ w, fixtures, showRound = false }: { w: World;
       </div>
       <div className="flex flex-col gap-2">
         {fixtures.map((f, i) => (
-          <MatchRow key={f.id} w={w} f={f} n={i + 1} showRound={showRound} t={t} locale={locale} />
+          <div key={f.id}>
+            <MatchRow w={w} f={f} n={i + 1} showRound={showRound} t={t} locale={locale} />
+            <MatchRuleNotes w={w} f={f} t={t} locale={locale} />
+          </div>
         ))}
       </div>
     </div>
@@ -37,7 +42,9 @@ function MatchRow({ w, f, n, showRound, t, locale }: { w: World; f: Fixture; n: 
   const away = f.awayTeamId ? w.teamById.get(f.awayTeamId) : null;
   const round = w.roundById.get(f.roundId);
   const hasScore = f.homeScore !== null && f.awayScore !== null;
-  const winner = !hasScore ? undefined : f.homeScore! > f.awayScore! ? home : f.awayScore! > f.homeScore! ? away : null;
+  const winnerId = matchWinner(f);
+  const winner = winnerId === undefined ? undefined : winnerId === null ? null : winnerId === f.homeTeamId ? home : away;
+  const byRule = hasScore && f.forfeit && <span className="block text-center text-[10px] font-bold text-amber">{t(f.forfeit === "both" ? "hv.bothLost" : "hv.byRule")}</span>;
   const tie = f.tieId ? w.tieById.get(f.tieId) : null;
   const placeholder = (isHome: boolean) => {
     if (!tie) return null;
@@ -58,7 +65,8 @@ function MatchRow({ w, f, n, showRound, t, locale }: { w: World; f: Fixture; n: 
         {showRound && round && <span className="text-[11px] text-muted">{roundText}</span>}
       </div>
       <Link href={`/match/${f.id}`} aria-label={t("c.details")} className="row-cell grid place-items-center rounded-e-xl px-2 hover:border-neon sm:hidden">
-        {f.status === "live" ? <LiveBadge /> : f.status === "final" ? <span className="text-win font-display font-bold">{winner ? winner.short : t("c.draw")}</span> : <span className="text-muted text-xs">{gwText}</span>}
+        {f.status === "live" ? <LiveBadge /> : f.status === "final" ? <span className="text-win font-display font-bold">{winner ? winner.short : f.forfeit ? "–" : t("c.draw")}</span> : <span className="text-muted text-xs">{gwText}</span>}
+        {byRule}
       </Link>
 
       {/* desktop: poster columns */}
@@ -88,7 +96,8 @@ function MatchRow({ w, f, n, showRound, t, locale }: { w: World; f: Fixture; n: 
         )}
       </Link>
       <div className="hidden sm:grid place-items-center rounded-e-xl">
-        {f.status === "final" ? <WinnerPill team={winner} /> : f.status === "live" ? <LiveBadge label={winner ? `${t("c.live")} · ${winner.short}` : undefined} /> : <span className="text-muted text-sm">{t("c.upcoming")}</span>}
+        {f.status === "final" && f.forfeit !== "both" ? <WinnerPill team={winner} /> : f.status === "live" ? <LiveBadge label={winner ? `${t("c.live")} · ${winner.short}` : undefined} /> : f.status === "scheduled" && <span className="text-muted text-sm">{t("c.upcoming")}</span>}
+        {byRule}
       </div>
     </div>
   );
@@ -102,7 +111,7 @@ function TeamLine({ team, score, win, placeholder }: { team?: Team | null; score
         <TeamLink team={team} className={`font-display text-xl font-bold ${win ? "text-win" : ""}`} />
         {!team && placeholder && <div className="text-xs text-muted truncate">{placeholder}</div>}
       </div>
-      <span className={`font-display text-xl font-bold tabular-nums ${win ? "text-win" : ""}`}>{score ?? "–"}</span>
+      <span dir="ltr" className={`font-display text-xl font-bold tabular-nums ${win ? "text-win" : ""}`}>{score ?? "–"}</span>
     </div>
   );
 }

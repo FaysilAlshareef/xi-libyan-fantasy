@@ -23,6 +23,7 @@ export default async function AdminHome() {
     db.select({ id: schema.fixtures.id, groupId: schema.fixtures.groupId }).from(schema.fixtures),
     db.select().from(schema.stageGroups),
   ]);
+  const expelPending = (await db.select().from(schema.hitViolations).where(eq(schema.hitViolations.effect, "expel"))).filter((v) => !v.waived && !v.confirmed);
   const activeTeams = teams.filter((x) => !x.removed);
   const short = activeTeams.filter((x) => members.filter((m) => m.teamId === x.id && !m.toGw).length !== 3);
   const groupStageIds = new Set(stages.filter((s) => s.type === "groups").map((s) => s.id));
@@ -66,6 +67,13 @@ export default async function AdminHome() {
           <div className="text-sm text-muted">
             {shortNext.map((s) => `${teams.find((x) => x.id === s.teamId)?.short} (${s.count}/${SQUAD_SIZE})`).join(" · ")}
           </div>
+        </Link>
+      )}
+
+      {expelPending.length > 0 && (
+        <Link href="/admin/penalties" className="card border-danger/60 p-4 hover:border-danger">
+          <div className="font-semibold text-danger">{t("hv.expelAlert")}</div>
+          <div className="text-sm text-muted">{expelPending.map((v) => `${teams.find((x) => x.id === v.teamId)?.short} (${t("c.gw", { n: v.gameweek })})`).join(" · ")}</div>
         </Link>
       )}
 

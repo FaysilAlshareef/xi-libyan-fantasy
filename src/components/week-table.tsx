@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getI18n } from "@/lib/i18n-server";
+import { matchResult } from "@/lib/standings";
 import type { World } from "@/lib/world";
 import { ranks } from "./managers";
 import { Crest, LiveBadge, Pad2, TeamLink } from "./ui";
@@ -46,7 +47,7 @@ export async function WeekPointsTable({ w, groupId, roundId, title }: { w: World
               const team = w.teamById.get(r.teamId);
               const opp = w.teamById.get(r.oppId);
               const has = r.score !== null && r.opp !== null;
-              const res = !has ? null : r.score! > r.opp! ? "W" : r.score! < r.opp! ? "L" : "D";
+              const res = matchResult(r.f, r.teamId);
               return (
                 <div key={`${r.f.id}-${r.teamId}`} className={`row-cell grid ${COLS} items-center gap-1 rounded-lg py-1.5 font-display`}>
                   <span className={`text-center text-2xl font-bold leading-none tabular-nums sm:text-3xl ${places[idx] === 1 && has ? "text-gold" : "text-neon"}`}>{Pad2(places[idx])}</span>
@@ -64,7 +65,7 @@ export async function WeekPointsTable({ w, groupId, roundId, title }: { w: World
                     <span className="font-bold">{opp?.short}</span>
                     {has && <bdi dir="ltr" className="hidden tabular-nums text-muted sm:inline">({r.opp})</bdi>}
                   </Link>
-                  <span className="text-center text-xl font-bold tabular-nums sm:text-2xl">{r.score ?? "–"}</span>
+                  <span dir="ltr" className="text-center text-xl font-bold tabular-nums sm:text-2xl">{r.score ?? "–"}</span>
                 </div>
               );
             })}

@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type {
-  Season, Competition, Stage, StageGroup, Round, Tie, Fixture, Team, Member, Penalty, Zone, Transfer, FixtureLineup, TransferWindow,
+  Season, Competition, Stage, StageGroup, Round, Tie, Fixture, Team, Member, Penalty, Zone, Transfer, FixtureLineup, TransferWindow, HitViolation,
 } from "@/db/schema";
 import { buildTable, tieOutcome, type MatchLite, type TableRow, type TieOutcome } from "./standings";
 import { lbl, nm, ordinalEn, type Locale, type T } from "./i18n";
@@ -24,6 +24,8 @@ export type World = {
   teams: Team[];
   members: Member[];
   penalties: Penalty[];
+  /** Teams over the transfer-hit limit (lib/hits.ts), cancelled ones included. */
+  violations: HitViolation[];
   gwState: (typeof schema.gameweekState.$inferSelect)[];
   transfers: Transfer[];
   windows: TransferWindow[];
@@ -43,7 +45,7 @@ export async function loadWorld(seasonId?: number): Promise<World> {
   const seasons = await allSeasons();
   const season = (seasonId && seasons.find((s) => s.id === seasonId)) || (await currentSeason());
   const sid = season.id;
-  const [allComps, allStages, allGroups, allGroupTeams, allRounds, allTies, allFixtures, teams, members, penalties, gwState, transfers, allLineups, windows] =
+  const [allComps, allStages, allGroups, allGroupTeams, allRounds, allTies, allFixtures, teams, members, penalties, gwState, transfers, allLineups, windows, violations] =
     // One round trip to the database for all of them, instead of fourteen.
     await db.batch([
       db.select().from(schema.competitions).where(eq(schema.competitions.seasonId, sid)),
@@ -60,6 +62,7 @@ export async function loadWorld(seasonId?: number): Promise<World> {
       db.select().from(schema.transfers).where(eq(schema.transfers.seasonId, sid)),
       db.select().from(schema.fixtureLineups),
       db.select().from(schema.transferWindows).where(eq(schema.transferWindows.seasonId, sid)),
+      db.select().from(schema.hitViolations).where(eq(schema.hitViolations.seasonId, sid)),
     ]);
   const competitions = allComps;
   const compIds = new Set(competitions.map((c) => c.id));
@@ -90,6 +93,7 @@ export async function loadWorld(seasonId?: number): Promise<World> {
   fixtures.sort((a, b) => a.sort - b.sort || a.id - b.id);
   const w: World = {
     season, seasons, competitions, stages, groups, groupTeams, rounds, ties, fixtures, teams, members, penalties, gwState,
+    violations: violations.sort((a, b) => a.gameweek - b.gameweek || a.id - b.id),
     transfers, windows: windows.sort((a, b) => b.fromGw - a.fromGw || b.id - a.id), lineups,
     teamById: new Map(teams.map((t) => [t.id, t])),
     roundById: new Map(rounds.map((r) => [r.id, r])),
@@ -142,8 +146,47 @@ export function toLite(w: World, f: Fixture): MatchLite {
     homeScore: f.homeScore,
     awayScore: f.awayScore,
     status: f.status,
+    forfeit: f.forfeit,
     gameweek: w.roundById.get(f.roundId)?.gameweek ?? 0,
   };
+}
+
+/** Has an effect: not cancelled, and confirmed where that is needed (removing a team). */
+export const activeViolation = (v: HitViolation) => !v.waived && (v.effect !== "expel" || v.confirmed);
+
+/** Transfer-hit violations that matter to a match: its competition and gameweek, either side, cancelled ones left out. */
+export function fixtureViolations(w: World, f: Fixture): HitViolation[] {
+  if (!w.violations.length) return [];
+  const round = w.roundById.get(f.roundId)!;
+  const compId = w.stageById.get(round.stageId)!.competitionId;
+  return w.violations.filter((v) => !v.waived && v.gameweek === round.gameweek && v.competitionId === compId
+    && (v.teamId === f.homeTeamId || v.teamId === f.awayTeamId));
+}
+
+/** Teams removed for a third offence and the gameweek it counts from: earlier results stay, later matches are lost. */
+export function expulsions(violations: HitViolation[]): Map<number, number> {
+  const out = new Map<number, number>();
+  for (const v of violations) {
+    if (v.effect === "expel" && activeViolation(v)) out.set(v.teamId, Math.min(v.gameweek, out.get(v.teamId) ?? Infinity));
+  }
+  return out;
+}
+
+/** League points off in a stage's table: the admins' own deductions plus the automatic ones for transfer hits. */
+export function tableDeductions(w: World, stageId: number, upToGameweek = Infinity): Map<number, number> {
+  const out = new Map<number, number>();
+  const add = (teamId: number, n: number) => out.set(teamId, (out.get(teamId) ?? 0) + n);
+  for (const p of w.penalties) if (p.kind === "table" && p.stageId === stageId) add(p.teamId, p.points);
+  for (const v of w.violations) {
+    if (v.effect === "table" && v.stageId === stageId && v.gameweek <= upToGameweek && activeViolation(v)) add(v.teamId, v.points);
+  }
+  return out;
+}
+
+/** Teams removed before a group ended (they rank last in it). */
+export function expelledInGroup(w: World, groupId: number, upToGameweek = Infinity): Set<number> {
+  const end = Math.max(...w.fixtures.filter((f) => f.groupId === groupId).map((f) => w.roundById.get(f.roundId)?.gameweek ?? 0));
+  return new Set([...expulsions(w.violations)].filter(([, gw]) => gw <= Math.min(end, upToGameweek)).map(([id]) => id));
 }
 
 /** Table (optionally as it stood after a gameweek) plus each team's movement since the previous round (positive = moved up). */
@@ -170,10 +213,6 @@ export function groupTable(w: World, groupId: number, upToGameweek?: number): Ta
     .filter((gt) => gt.groupId === groupId)
     .map((gt) => gt.teamId)
     .filter((id) => !w.teamById.get(id)?.removed);
-  const pen = new Map<number, number>();
-  for (const p of w.penalties) {
-    if (p.kind === "table" && p.stageId === stage.id) pen.set(p.teamId, (pen.get(p.teamId) ?? 0) + p.points);
-  }
   const matches = w.fixtures
     .filter((f) => f.groupId === groupId)
     .map((f) => toLite(w, f))
@@ -181,8 +220,9 @@ export function groupTable(w: World, groupId: number, upToGameweek?: number): Ta
   return buildTable(teamIds, matches, {
     win: comp.winPoints,
     draw: comp.drawPoints,
-    penalties: pen,
+    penalties: tableDeductions(w, stage.id, upToGameweek),
     names: new Map(w.teams.map((t) => [t.id, t.short])),
+    last: expelledInGroup(w, groupId, upToGameweek),
   });
 }
 

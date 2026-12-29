@@ -2,6 +2,7 @@ import "server-only";
 import type { schema } from "@/db";
 import type { Fixture, Member } from "@/db/schema";
 import { memberActive } from "./engine";
+import { matchResult } from "./standings";
 import { seasonEntryRows } from "./view";
 import type { World } from "./world";
 
@@ -76,7 +77,8 @@ export function record(fixtures: Fixture[], teamId: number) {
     const mine = f.homeTeamId === teamId ? f.homeScore : f.awayScore;
     const theirs = f.homeTeamId === teamId ? f.awayScore : f.homeScore;
     gf += mine; ga += theirs;
-    if (mine > theirs) won++; else if (mine < theirs) lost++; else drawn++;
+    const res = matchResult(f, teamId);
+    if (res === "W") won++; else if (res === "L") lost++; else drawn++;
   }
   return { played: won + drawn + lost, won, drawn, lost, gf, ga };
 }

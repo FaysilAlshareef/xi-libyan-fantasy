@@ -159,6 +159,8 @@ export const fixtures = sqliteTable(
     awayScore: integer("away_score"),
     status: text("status", { enum: ["scheduled", "live", "final"] }).notNull().default("scheduled"),
     sort: integer("sort").notNull().default(0),
+    /** Side that loses by rule whatever the score (see lib/hits.ts); null = the score decides. */
+    forfeit: text("forfeit", { enum: ["home", "away", "both"] }),
     updatedAt: integer("updated_at", { mode: "timestamp" }),
   },
   (t) => [index("fixtures_round_idx").on(t.roundId), index("fixtures_tie_idx").on(t.tieId)],
@@ -183,6 +185,37 @@ export const penalties = sqliteTable("penalties", {
   reason: text("reason").notNull(),
   createdAt: createdAt(),
 });
+
+/**
+ * A team over the transfer-hit limit in one competition's gameweek. Written by the score
+ * recalculation (lib/hits.ts); admins only set `waived` and `confirmed`.
+ */
+export const hitViolations = sqliteTable(
+  "hit_violations",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    seasonId: integer("season_id").notNull().references(() => seasons.id, { onDelete: "cascade" }),
+    teamId: integer("team_id").notNull().references(() => teams.id, { onDelete: "cascade" }),
+    gameweek: integer("gameweek").notNull(),
+    competitionId: integer("competition_id").notNull().references(() => competitions.id, { onDelete: "cascade" }),
+    stageId: integer("stage_id").notNull().references(() => stages.id, { onDelete: "cascade" }),
+    /** The team's hits that gameweek and the limit it broke, both as positive points. */
+    hits: integer("hits").notNull(),
+    limit: integer("hit_limit").notNull(),
+    /** table = league points off, match = loses that match, out = out of the knockout, expel = removed from everything. */
+    effect: text("effect", { enum: ["table", "match", "out", "expel"] }).notNull(),
+    /** League offence number (1, 2, 3…); null for cups, knockouts and cancelled ones. */
+    number: integer("number"),
+    /** League points off. */
+    points: integer("points").notNull().default(0),
+    /** An admin cancelled it: no effect, and it doesn't count as an offence. */
+    waived: integer("waived", { mode: "boolean" }).notNull().default(false),
+    /** Removing a team (expel) waits for an admin to confirm it. */
+    confirmed: integer("confirmed", { mode: "boolean" }).notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("hit_violations_uq").on(t.teamId, t.gameweek, t.competitionId), index("hit_violations_season_idx").on(t.seasonId)],
+);
 
 /* ------------------------------------------------------------------ */
 /* Admin accounts + activity log                                       */
@@ -396,6 +429,7 @@ export type Round = typeof rounds.$inferSelect;
 export type Tie = typeof ties.$inferSelect;
 export type Fixture = typeof fixtures.$inferSelect;
 export type Penalty = typeof penalties.$inferSelect;
+export type HitViolation = typeof hitViolations.$inferSelect;
 export type Admin = typeof admins.$inferSelect;
 export type AuditEntry = typeof auditLog.$inferSelect;
 export type TransferWindow = typeof transferWindows.$inferSelect;

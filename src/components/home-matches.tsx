@@ -2,17 +2,19 @@ import Link from "next/link";
 import type { Fixture, Team } from "@/db/schema";
 import { lbl, nm, ordinalEn, type Locale, type T } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n-server";
+import { matchWinner } from "@/lib/standings";
 import { groupTable, type World } from "@/lib/world";
 import { FavoriteButton, FavoritePicker } from "./public-client";
+import { MatchRuleNotes } from "./violations";
 import { Crest, LiveBadge } from "./ui";
 
 /** One line per match: crest, team, score – score, team, crest. Flex keeps home on the reading side in RTL too. */
 export function MatchMini({ w, f, t, fav, big = false, left }: { w: World; f: Fixture; t: T; fav?: number | null; big?: boolean; left?: { home: number; away: number } }) {
   const home = f.homeTeamId ? w.teamById.get(f.homeTeamId) : null;
   const away = f.awayTeamId ? w.teamById.get(f.awayTeamId) : null;
-  const scored = f.homeScore !== null && f.awayScore !== null;
-  const homeWon = scored && f.homeScore! > f.awayScore!;
-  const awayWon = scored && f.awayScore! > f.homeScore!;
+  const winnerId = matchWinner(f);
+  const homeWon = !!winnerId && winnerId === f.homeTeamId;
+  const awayWon = !!winnerId && winnerId === f.awayTeamId;
   const mine = !!fav && (f.homeTeamId === fav || f.awayTeamId === fav);
   const crest = big ? 30 : 22;
   const name = big ? "text-xl sm:text-2xl" : "text-base";
@@ -28,9 +30,9 @@ export function MatchMini({ w, f, t, fav, big = false, left }: { w: World; f: Fi
     <>
       {side(home, homeWon, false)}
       <span className={`flex shrink-0 items-center gap-1 font-display font-bold tabular-nums ${big ? "text-2xl sm:text-3xl" : "text-lg"}`}>
-        <span className={`w-[2.2ch] text-center ${homeWon ? "text-win" : ""}`}>{f.homeScore ?? "–"}</span>
+        <span dir="ltr" className={`min-w-[2.2ch] text-center ${homeWon ? "text-win" : ""}`}>{f.homeScore ?? "–"}</span>
         <span className="text-muted">:</span>
-        <span className={`w-[2.2ch] text-center ${awayWon ? "text-win" : ""}`}>{f.awayScore ?? "–"}</span>
+        <span dir="ltr" className={`min-w-[2.2ch] text-center ${awayWon ? "text-win" : ""}`}>{f.awayScore ?? "–"}</span>
       </span>
       {side(away, awayWon, true)}
       <span className="w-9 shrink-0 text-end text-[10px] font-bold uppercase">
@@ -99,7 +101,12 @@ export async function GameweekMatches({ w, gw, fav, left }: { w: World; gw: numb
                   <Link href={b.href} className="text-[11px] text-muted hover:text-neon">{t("home.groupTable")}</Link>
                 </div>
                 <div className="flex flex-col divide-y divide-line/10">
-                  {b.fx.map((f) => <MatchMini key={f.id} w={w} f={f} t={t} fav={fav} left={left?.get(f.id)} />)}
+                  {b.fx.map((f) => (
+                    <div key={f.id}>
+                      <MatchMini w={w} f={f} t={t} fav={fav} left={left?.get(f.id)} />
+                      <MatchRuleNotes w={w} f={f} t={t} locale={locale} />
+                    </div>
+                  ))}
                 </div>
               </div>
             ))}

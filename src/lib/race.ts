@@ -1,6 +1,6 @@
 import type { Zone } from "@/db/schema";
 import { buildTable } from "./standings";
-import { toLite, zonesOf, type World } from "./world";
+import { expelledInGroup, tableDeductions, toLite, zonesOf, type World } from "./world";
 
 export type RaceRow = {
   teamId: number;
@@ -25,18 +25,19 @@ export function groupRace(w: World, groupId: number): { rows: RaceRow[]; zones: 
   const stage = w.stageById.get(group.stageId)!;
   const comp = w.compById.get(stage.competitionId)!;
   const teamIds = w.groupTeams.filter((g) => g.groupId === groupId).map((g) => g.teamId).filter((id) => !w.teamById.get(id)?.removed);
-  const pen = new Map<number, number>();
-  for (const p of w.penalties) if (p.kind === "table" && p.stageId === stage.id) pen.set(p.teamId, (pen.get(p.teamId) ?? 0) + p.points);
+  // A removed team keeps its results but finishes last.
+  const gone = expelledInGroup(w, groupId);
   const fixtures = w.fixtures.filter((f) => f.groupId === groupId);
   const table = buildTable(teamIds, fixtures.filter((f) => f.status === "final").map((f) => toLite(w, f)), {
-    win: comp.winPoints, draw: comp.drawPoints, penalties: pen, names: new Map(w.teams.map((t) => [t.id, t.short])),
+    win: comp.winPoints, draw: comp.drawPoints, penalties: tableDeductions(w, stage.id), names: new Map(w.teams.map((t) => [t.id, t.short])), last: gone,
   });
-  const left = new Map(teamIds.map((id) => [id, fixtures.filter((f) => f.status !== "final" && (f.homeTeamId === id || f.awayTeamId === id)).length]));
+  const left = new Map(teamIds.map((id) => [id, gone.has(id) ? 0 : fixtures.filter((f) => f.status !== "final" && (f.homeTeamId === id || f.awayTeamId === id)).length]));
   const base = table.map((r, i) => ({ teamId: r.teamId, pos: i + 1, points: r.points, left: left.get(r.teamId) ?? 0, max: r.points + comp.winPoints * (left.get(r.teamId) ?? 0) }));
   const zones = zonesOf(stage);
   const top = zones.find((z) => z.from === 1);
   const rows = base.map((me) => {
-    const others = base.filter((o) => o.teamId !== me.teamId);
+    if (gone.has(me.teamId)) return { ...me, best: me.pos, worst: me.pos, clinch: null };
+    const others = base.filter((o) => o.teamId !== me.teamId && !gone.has(o.teamId));
     const best = 1 + others.filter((o) => o.points > me.max).length;
     const worst = 1 + others.filter((o) => o.max >= me.points).length;
     let clinch: number | null = null;

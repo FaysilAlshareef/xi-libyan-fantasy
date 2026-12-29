@@ -24,7 +24,7 @@ export default async function Home() {
   const [leaders, deadline, fav] = await Promise.all([statGw ? gameweekLeaders(w, statGw) : null, nextDeadline(), favoriteTeamId(w)]);
 
   const biggestWin = fx
-    .filter((f) => f.homeScore !== null && f.awayScore !== null && f.homeScore !== f.awayScore)
+    .filter((f) => !f.forfeit && f.homeScore !== null && f.awayScore !== null && f.homeScore !== f.awayScore)
     .map((f) => ({ f, margin: Math.abs(f.homeScore! - f.awayScore!) }))
     .sort((a, b) => b.margin - a.margin)[0];
   const topTeam = leaders?.teams[0];

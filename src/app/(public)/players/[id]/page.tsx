@@ -7,6 +7,7 @@ import { TransferList } from "@/components/transfers";
 import { Crest, Empty, LiveBadge } from "@/components/ui";
 import { memo } from "@/lib/cache";
 import { fmtDate, fmtNum, lbl, nm, type Locale, type TKey } from "@/lib/i18n";
+import { matchResult } from "@/lib/standings";
 import { getI18n } from "@/lib/i18n-server";
 import { RATING_KEYS, RATING_WEIGHTS, playerAppearances, playerCareer, playerSummaries, type RatingKey } from "@/lib/players";
 import { syncProfiles } from "@/lib/sync";
@@ -139,7 +140,7 @@ export default async function PlayerPage({ params }: PageProps<"/players/[id]">)
               const comp = w.compById.get(a.competitionId)!;
               const mineTeam = w.teamById.get(a.teamId);
               const opp = w.teamById.get(a.oppId);
-              const res = a.mine === null || a.theirs === null || a.f.status !== "final" ? null : a.mine > a.theirs ? "W" : a.mine < a.theirs ? "L" : "D";
+              const res = a.f.status === "final" ? matchResult(a.f, a.teamId) : null;
               return (
                 <Link key={`${a.f.id}:${a.teamId}`} href={`/match/${a.f.id}`} className="flex items-center gap-3 px-3 py-2 text-sm hover:bg-white/[0.03]">
                   <span className="w-14 shrink-0 text-muted">{t("c.gw", { n: a.gw })}</span>

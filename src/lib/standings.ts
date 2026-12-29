@@ -7,7 +7,28 @@ export type MatchLite = {
   awayScore: number | null;
   status: "scheduled" | "live" | "final";
   gameweek: number;
+  forfeit: Forfeit;
 };
+
+/** Side that loses by rule whatever the score. */
+export type Forfeit = "home" | "away" | "both" | null;
+type Scored = Pick<MatchLite, "homeTeamId" | "awayTeamId" | "homeScore" | "awayScore" | "forfeit">;
+
+/** A team's result, or null while there is no score. A side that broke the rules loses whatever the score. */
+export function matchResult(m: Scored, teamId: number): "W" | "D" | "L" | null {
+  if (m.homeScore === null || m.awayScore === null) return null;
+  const home = m.homeTeamId === teamId;
+  if (m.forfeit) return m.forfeit === "both" || m.forfeit === (home ? "home" : "away") ? "L" : "W";
+  const diff = home ? m.homeScore - m.awayScore : m.awayScore - m.homeScore;
+  return diff > 0 ? "W" : diff < 0 ? "L" : "D";
+}
+
+/** The winner's id, null for a draw (or both losing by rule), undefined while there is no score. */
+export function matchWinner(m: Scored): number | null | undefined {
+  if (m.homeScore === null || m.awayScore === null) return undefined;
+  if (matchResult(m, m.homeTeamId!) === "W") return m.homeTeamId;
+  return matchResult(m, m.awayTeamId!) === "W" ? m.awayTeamId : null;
+}
 
 export type TableRow = {
   teamId: number;
@@ -27,11 +48,12 @@ export type TableRow = {
  * League table. Ties on points:
  *  - exactly two teams level -> head-to-head points between them, then total fantasy points (GF)
  *  - three or more level      -> total fantasy points (GF)
+ * Teams in `last` (removed during the season) keep their results but rank below everyone.
  */
 export function buildTable(
   teamIds: number[],
   matches: MatchLite[],
-  opts: { win: number; draw: number; penalties: Map<number, number>; names: Map<number, string> },
+  opts: { win: number; draw: number; penalties: Map<number, number>; names: Map<number, string>; last?: Set<number> },
 ): TableRow[] {
   const rows = new Map<number, TableRow>(
     teamIds.map((id) => [
@@ -52,9 +74,11 @@ export function buildTable(
     h.played++; a.played++;
     h.gf += hs; h.ga += as; a.gf += as; a.ga += hs;
     if (m.status === "live") h.live = a.live = true;
-    if (hs > as) { h.won++; a.lost++; h.form.push("W"); a.form.push("L"); }
-    else if (hs < as) { a.won++; h.lost++; a.form.push("W"); h.form.push("L"); }
-    else { h.drawn++; a.drawn++; h.form.push("D"); a.form.push("D"); }
+    for (const r of [h, a]) {
+      const res = matchResult(m, r.teamId)!;
+      if (res === "W") r.won++; else if (res === "L") r.lost++; else r.drawn++;
+      r.form.push(res);
+    }
   }
   for (const r of rows.values()) {
     r.points = r.won * opts.win + r.drawn * opts.draw - r.penalty;
@@ -66,11 +90,9 @@ export function buildTable(
     for (const m of counted) {
       const pair = (m.homeTeamId === a && m.awayTeamId === b) || (m.homeTeamId === b && m.awayTeamId === a);
       if (!pair) continue;
-      const aScore = m.homeTeamId === a ? m.homeScore! : m.awayScore!;
-      const bScore = m.homeTeamId === a ? m.awayScore! : m.homeScore!;
-      if (aScore > bScore) pa += opts.win;
-      else if (aScore < bScore) pb += opts.win;
-      else { pa += opts.draw; pb += opts.draw; }
+      const worth = { W: opts.win, D: opts.draw, L: 0 };
+      pa += worth[matchResult(m, a)!];
+      pb += worth[matchResult(m, b)!];
     }
     return pa - pb;
   };
@@ -93,7 +115,8 @@ export function buildTable(
     }
     i = j;
   }
-  return result;
+  const last = opts.last;
+  return last?.size ? [...result.filter((r) => !last.has(r.teamId)), ...result.filter((r) => last.has(r.teamId))] : result;
 }
 
 export type TieOutcome = {
@@ -105,22 +128,30 @@ export type TieOutcome = {
   live: boolean;
 };
 
-/** Aggregate a knockout tie over its legs. Level ties need an admin override. */
+/**
+ * Aggregate a knockout tie over its legs. Level ties need an admin override, and so does a tie both
+ * sides lose by rule. If one side does, the other goes through at once, without waiting for a second leg.
+ */
 export function tieOutcome(
   tie: { teamAId: number | null; teamBId: number | null; winnerOverrideTeamId: number | null },
   legs: MatchLite[],
 ): TieOutcome {
   let aggA = 0, aggB = 0;
+  let ruleA = false, ruleB = false;
   for (const m of legs) {
+    const homeIsA = m.homeTeamId === tie.teamAId;
+    if (m.forfeit === "both" || m.forfeit === (homeIsA ? "home" : "away")) ruleA = true;
+    if (m.forfeit === "both" || m.forfeit === (homeIsA ? "away" : "home")) ruleB = true;
     if (m.homeScore === null || m.awayScore === null) continue;
-    if (m.homeTeamId === tie.teamAId) { aggA += m.homeScore; aggB += m.awayScore; }
+    if (homeIsA) { aggA += m.homeScore; aggB += m.awayScore; }
     else { aggA += m.awayScore; aggB += m.homeScore; }
   }
   const allFinal = legs.length > 0 && legs.every((m) => m.status === "final");
   const live = legs.some((m) => m.status === "live");
   let winnerId: number | null = null;
   if (tie.winnerOverrideTeamId) winnerId = tie.winnerOverrideTeamId;
+  else if (ruleA || ruleB) winnerId = ruleA && ruleB ? null : ruleA ? tie.teamBId : tie.teamAId;
   else if (allFinal && aggA !== aggB) winnerId = aggA > aggB ? tie.teamAId : tie.teamBId;
   const loserId = winnerId === null ? null : winnerId === tie.teamAId ? tie.teamBId : tie.teamAId;
-  return { aggA, aggB, decided: winnerId !== null && (allFinal || !!tie.winnerOverrideTeamId), winnerId, loserId, live };
+  return { aggA, aggB, decided: winnerId !== null, winnerId, loserId, live };
 }
