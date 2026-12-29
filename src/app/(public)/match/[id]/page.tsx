@@ -7,7 +7,7 @@ import { LineupCard, PlayerDiff } from "@/components/lineups";
 import { Crest, Heading, LiveBadge } from "@/components/ui";
 import { STRIPPABLE_CHIPS } from "@/lib/fpl";
 import { lineupsFor, playerDiff } from "@/lib/lineups";
-import { getPublicWorld, liveInfo, seasonEntryRows, sortMembers } from "@/lib/view";
+import { deadlinePassed, getPublicWorld, liveInfo, seasonEntryRows, sortMembers } from "@/lib/view";
 import { fixtureSide, tieResult, type World } from "@/lib/world";
 import { ScoreText } from "@/components/match-table";
 import { lbl, nm, type Locale, type T, type TKey } from "@/lib/i18n";
@@ -46,10 +46,13 @@ export default async function MatchPage({ params }: PageProps<"/match/[id]">) {
   const tie = f.tieId ? w.tieById.get(f.tieId) : null;
   const agg = tie ? tieResult(w, tie.id) : null;
   const { live, syncedAt } = liveInfo(w, gw);
-  // Line-ups exist once the deadline has passed (the gameweek is live or over).
-  const lineups = home && away && f.status !== "scheduled"
-    ? await lineupsFor(w, sortMembers(members), gw, { stripChips: !stage.countChips, live, stripFor: new Set(rows.filter((r) => inherited.has(`${r.fplEntryId}:${gw}`)).map((r) => r.fplEntryId)) })
+  // Line-ups exist from the deadline on, before the first match kicks off and the scores go live.
+  const waitingForKickoff = f.status === "scheduled" && w.season.isCurrent && (await deadlinePassed(gw));
+  const found = home && away && (f.status !== "scheduled" || waitingForKickoff)
+    ? await lineupsFor(w, sortMembers(members), gw, { stripChips: !stage.countChips, stripFor: new Set(rows.filter((r) => inherited.has(`${r.fplEntryId}:${gw}`)).map((r) => r.fplEntryId)) })
     : null;
+  // FPL takes a while after the deadline to open the squads.
+  const lineups = waitingForKickoff && !found?.length ? null : found;
   const homeLineups = lineups?.filter((l) => l.member.teamId === home?.id) ?? [];
   const awayLineups = lineups?.filter((l) => l.member.teamId === away?.id) ?? [];
   const diff = lineups ? playerDiff(homeLineups, awayLineups) : null;
@@ -125,8 +128,8 @@ export default async function MatchPage({ params }: PageProps<"/match/[id]">) {
         </section>
       )}
       {home && away && h2h.length > 0 && <HeadToHead home={home} away={away} rows={h2h} seasonId={w.season.id} t={t} locale={locale} />}
-      {home && away && f.status !== "scheduled" && !lineups && (
-        <p className="text-center text-xs text-muted">{t("lu.unavailable")}</p>
+      {home && away && (f.status !== "scheduled" || waitingForKickoff) && !lineups && (
+        <p className="text-center text-xs text-muted">{t(waitingForKickoff ? "lu.openSoon" : "lu.unavailable")}</p>
       )}
     </div>
   );

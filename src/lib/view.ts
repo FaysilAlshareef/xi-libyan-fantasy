@@ -123,6 +123,16 @@ export function groupManagersOfWeek(w: World, gw: number, managers: Leader[], co
     .filter((x) => x.managers.length > 0);
 }
 
+/** The gameweek's FPL deadline is behind us, so squads are locked (FPL opens them to everyone shortly after). */
+export async function deadlinePassed(gw: number): Promise<boolean> {
+  try {
+    const ev = (await getBootstrap()).events.find((e) => e.id === gw);
+    return !!ev && new Date(ev.deadline_time).getTime() <= Date.now();
+  } catch {
+    return false;
+  }
+}
+
 export async function nextDeadline() {
   try {
     const ev = (await getBootstrap()).events.find((e) => e.is_next);

@@ -37,7 +37,7 @@ export default async function LivePage() {
     }
   }
   const started = fx.some((f) => f.status !== "scheduled");
-  const lineups = started ? await lineupsFor(w, [...everyone.values()], gw, { stripChips: false, live: info.live }) : null;
+  const lineups = started ? await lineupsFor(w, [...everyone.values()], gw, { stripChips: false }) : null;
   const toPlay = new Map((lineups ?? []).map((l) => [l.member.fplEntryId, l.players.filter((p) => p.mult > 0 && !p.done).length]));
   const left = lineups ? new Map(fx.map((f) => {
     const count = (id: number) => (sides.get(`${f.id}:${id}`) ?? []).reduce((s, m) => s + (toPlay.get(m.fplEntryId) ?? 0), 0);

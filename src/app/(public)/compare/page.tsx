@@ -11,7 +11,7 @@ import { memberActive } from "@/lib/engine";
 import { nm, type T, type TKey } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n-server";
 import { lineupsFor, playerDiff } from "@/lib/lineups";
-import { getPublicWorld, liveInfo, sortMembers } from "@/lib/view";
+import { getPublicWorld, sortMembers } from "@/lib/view";
 import type { World } from "@/lib/world";
 
 export async function generateMetadata() {
@@ -120,7 +120,7 @@ async function Comparison({ w, sides, mode, t }: { w: World; sides: [Side, Side]
   // Squad difference in the latest gameweek both sides have points for.
   const common = A.stats.weeks.map((x) => x.gw).filter((gw) => B.stats.weeks.some((y) => y.gw === gw));
   const gw = common.at(-1);
-  const lineups = gw ? await lineupsFor(w, [...A.members, ...B.members].filter((m) => memberActive(m, gw)), gw, { stripChips: false, live: liveInfo(w, gw).live }) : null;
+  const lineups = gw ? await lineupsFor(w, [...A.members, ...B.members].filter((m) => memberActive(m, gw)), gw, { stripChips: false }) : null;
   const diff = lineups ? playerDiff(lineups.filter((l) => A.members.includes(l.member)), lineups.filter((l) => B.members.includes(l.member))) : null;
 
   const fmtWeek = (x: SideStats["best"]) => (x ? <>{x.value} <span className="text-[11px] text-muted">{t("c.gw", { n: x.gw })}</span></> : "–");

@@ -3,32 +3,36 @@ import type { Team } from "@/db/schema";
 import type { T, TKey } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n-server";
 import { shotImg } from "@/lib/img";
-import type { DiffRow, LineupPlayer, ManagerLineup } from "@/lib/lineups";
+import { isWaiting, type DiffRow, type LineupPlayer, type ManagerLineup } from "@/lib/lineups";
 import { LineupShot } from "./lineup-shot";
 import { BrandMark, Crest, NumSeq } from "./ui";
 
 const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0");
+const signColor = (n: number) => (n > 0 ? "text-win" : n < 0 ? "text-danger" : "text-muted");
 
-/** Players that separate the two sides (teams, or two managers with `labels`), one list per side, biggest impact first. */
+/**
+ * Players that separate the two sides (teams, or two managers with `labels`), one list per side, biggest
+ * impact first. A player on minus points counts against the side that has more of him.
+ */
 export async function PlayerDiff({ home, away, rows, shared, labels }: { home: Team; away: Team; rows: DiffRow[]; shared: DiffRow[]; labels?: [string, string] }) {
   const { t } = await getI18n();
   const [homeLabel, awayLabel] = labels ?? [home.short, away.short];
   const sides = [
-    { key: "home", team: home, label: homeLabel, list: rows.filter((r) => r.diff > 0), own: (r: DiffRow) => r.home, other: (r: DiffRow) => r.away },
-    { key: "away", team: away, label: awayLabel, list: rows.filter((r) => r.diff < 0), own: (r: DiffRow) => r.away, other: (r: DiffRow) => r.home },
+    { key: "home", sign: 1, team: home, label: homeLabel, list: rows.filter((r) => r.diff > 0), own: (r: DiffRow) => r.home, other: (r: DiffRow) => r.away },
+    { key: "away", sign: -1, team: away, label: awayLabel, list: rows.filter((r) => r.diff < 0), own: (r: DiffRow) => r.away, other: (r: DiffRow) => r.home },
   ];
   const net = rows.reduce((s, r) => s + r.impact, 0);
   return (
     <div className="flex flex-col gap-4">
       <div className="grid gap-4 md:grid-cols-2">
-        {sides.map(({ key, team, label, list, own, other }) => {
-          const sum = list.reduce((s, r) => s + Math.abs(r.impact), 0);
+        {sides.map(({ key, sign, team, label, list, own, other }) => {
+          const sum = list.reduce((s, r) => s + sign * r.impact, 0);
           return (
             <div key={key} className="card overflow-hidden">
               <div className="flex items-center gap-3 border-b border-line/20 bg-white/[0.03] px-4 py-2.5">
                 <Crest team={team} size={26} />
                 <bdi className="min-w-0 truncate font-display text-lg font-bold">{t("lu.edge", { team: label })}</bdi>
-                <bdi dir="ltr" className="ms-auto font-display text-2xl font-bold tabular-nums text-win">{signed(sum)}</bdi>
+                <bdi dir="ltr" className={`ms-auto font-display text-2xl font-bold tabular-nums ${sum < 0 ? "text-danger" : "text-win"}`}>{signed(sum)}</bdi>
               </div>
               <div className="grid grid-cols-[minmax(0,1fr)_3.2rem_2.6rem_3.2rem] gap-1 px-4 pt-2 text-[10px] font-bold uppercase tracking-wider text-neon/80">
                 <span>{t("lu.player")}</span>
@@ -44,8 +48,8 @@ export async function PlayerDiff({ home, away, rows, shared, labels }: { home: T
                         <bdi className="font-semibold">{r.name}</bdi> <span className="text-[11px] text-muted">{r.club} · {t(`pos.${r.type}` as TKey)}</span>
                       </span>
                       <span className="text-center text-sm"><NumSeq values={[own(r), <span key="o" className="text-muted">{other(r)}</span>]} /></span>
-                      <span className="text-center text-sm tabular-nums text-muted">{r.points}</span>
-                      <bdi dir="ltr" className={`text-center font-display text-lg font-bold tabular-nums ${r.impact ? "text-win" : "text-muted"}`}>{signed(Math.abs(r.impact))}</bdi>
+                      <bdi dir="ltr" className={`text-center text-sm tabular-nums ${r.waiting ? "text-muted" : "font-semibold"}`} title={r.waiting ? t("lu.notPlayedYet") : undefined}>{r.waiting ? "–" : r.points}</bdi>
+                      <bdi dir="ltr" className={`text-center font-display text-lg font-bold tabular-nums ${signColor(sign * r.impact)}`}>{r.waiting ? "–" : signed(sign * r.impact)}</bdi>
                     </li>
                   ))}
                 </ul>
@@ -196,19 +200,20 @@ function Badge({ className, children, title }: { className: string; children: Re
   return <span title={title} className={`inline-grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-[10px] font-extrabold leading-none shadow-[0_1px_3px_rgba(0,0,0,0.5)] ring-1 ring-black/30 ${className}`}>{children}</span>;
 }
 
-/** Points plate colour: a haul in gold, points in our neon, a blank or a player still to play stays quiet. */
-function plate(pts: number, waiting: boolean, benched: boolean) {
-  if (waiting) return "bg-[#0b1a33] text-muted";
+/** Points plate colour: a haul in gold, points in our neon, played for 0 in grey; a player who hasn't played stays quiet. */
+function plate(pts: number, played: boolean, benched: boolean) {
+  if (!played) return "bg-[#0b1a33] text-muted";
   if (benched) return "bg-[#24324a] text-text";
   if (pts >= 10) return "bg-gold text-black";
   if (pts > 0) return "bg-neon text-[#04101f]";
   if (pts < 0) return "bg-danger text-white";
-  return "bg-[#0b1a33] text-text";
+  return "bg-[#8fa0b8] text-[#04101f]";
 }
 
 /** A player on the pitch or the bench, like FPL's: club shirt, armband / sub badges, name, points. */
 function Token({ p, t, bench = false }: { p: LineupPlayer; t: T; bench?: boolean }) {
-  const waiting = !p.done && p.minutes === 0;
+  const waiting = isWaiting(p);
+  const played = p.minutes > 0 || p.points !== 0;
   const pts = p.mult > 1 ? p.points * p.mult : p.points;
   const kit = shirt(p.teamCode, p.pick.element_type === 1);
   return (
@@ -217,9 +222,11 @@ function Token({ p, t, bench = false }: { p: LineupPlayer; t: T; bench?: boolean
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {kit ? <img {...kit} alt={p.club} width={56} height={56} className={`h-11 w-11 object-contain drop-shadow-[0_3px_4px_rgba(0,0,0,0.5)] sm:h-14 sm:w-14 ${waiting ? "opacity-75" : ""}`} />
           : <span className="grid h-11 w-11 place-items-center rounded-full bg-white/10 text-[10px] font-bold sm:h-14 sm:w-14">{p.club}</span>}
-        {p.armband && (
+        {/* C and V always show; gold marks whoever has the armband (the vice-captain if the captain didn't play). */}
+        {(p.pick.is_captain || p.pick.is_vice_captain) && (
           <span className="absolute -start-1.5 top-0">
-            <Badge className={p.pick.is_captain ? "bg-gold text-black" : "bg-white text-black"} title={t("lu.captain")}>
+            <Badge className={p.armband ? "bg-gold text-black" : p.pick.is_captain ? "bg-[#8fa0b8] text-black" : "bg-white text-black"}
+              title={p.armband ? t("lu.captain") : p.pick.is_captain ? t("lu.legendC") : t("lu.legendV")}>
               {p.pick.is_captain ? t("lu.c") : t("lu.v")}{p.mult === 3 ? "×3" : ""}
             </Badge>
           </span>
@@ -231,8 +238,8 @@ function Token({ p, t, bench = false }: { p: LineupPlayer; t: T; bench?: boolean
         <div className="truncate bg-[#f4f7fc] px-0.5 text-center text-[10px] font-bold leading-[17px] text-[#0a1a36] sm:text-[11px]">
           <bdi>{p.name}</bdi>
         </div>
-        <div className={`text-center font-display text-[13px] font-extrabold leading-[17px] tabular-nums ${plate(pts, waiting, bench && p.mult === 0)}`}
-          title={waiting ? t("lu.notPlayedYet") : undefined}>
+        <div className={`text-center font-display text-[13px] font-extrabold leading-[17px] tabular-nums ${plate(pts, played, bench && p.mult === 0)}`}
+          title={waiting ? t("lu.notPlayedYet") : played ? undefined : t("lu.didNotPlay")}>
           {waiting ? "–" : pts}
         </div>
       </div>

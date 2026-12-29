@@ -25,8 +25,9 @@ async function squads(seasonId: number, entryIds: number[], gw: number): Promise
     return new Map(rows.map((r) => [r.fplEntryId, { picks: JSON.parse(r.picksJson) as FplPick[], chip: r.chip }]));
   });
   let all = await load();
-  // Ask FPL at most every 10 minutes for a squad it didn't have (e.g. a manager with no team that week).
-  const missing = entryIds.filter((id) => !all.has(id) && Date.now() - (asked.get(`${gw}:${id}`) ?? 0) > 10 * 60_000);
+  // Ask FPL at most every 2 minutes for a squad it didn't have (it opens them a while after the
+  // deadline; a manager may also have no team that week).
+  const missing = entryIds.filter((id) => !all.has(id) && Date.now() - (asked.get(`${gw}:${id}`) ?? 0) > 2 * 60_000);
   if (missing.length) {
     for (const id of missing) asked.set(`${gw}:${id}`, Date.now());
     const fetched = await picksFor(missing, gw);
@@ -36,14 +37,15 @@ async function squads(seasonId: number, entryIds: number[], gw: number): Promise
 }
 const asked = new Map<string, number>();
 
-/** Player stats per gameweek, shared by every match page; a live gameweek is re-read every minute. */
+/** Player stats per gameweek, shared by every match page; re-read every minute until all its matches are over. */
 const ctxCache = new Map<number, { at: number; ttl: number; ctx: Promise<LiveContext> }>();
-function liveContext(gw: number, live: boolean): Promise<LiveContext> {
+function liveContext(gw: number): Promise<LiveContext> {
   const hit = ctxCache.get(gw);
   if (hit && Date.now() - hit.at < hit.ttl) return hit.ctx;
   const ctx = buildLiveContext(gw);
-  ctxCache.set(gw, { at: Date.now(), ttl: live ? 60_000 : 60 * 60_000, ctx });
-  ctx.catch(() => ctxCache.delete(gw));
+  const entry = { at: Date.now(), ttl: 60_000, ctx };
+  ctxCache.set(gw, entry);
+  ctx.then((c) => { if (c.allFinished) entry.ttl = 60 * 60_000; }, () => ctxCache.delete(gw));
   return ctx;
 }
 
@@ -51,12 +53,12 @@ function liveContext(gw: number, live: boolean): Promise<LiveContext> {
  * Each manager's squad for a gameweek with auto-subs and the armband resolved like the scores are.
  * FPL only serves the season being played, so archived seasons return null, as does any FPL failure.
  */
-export async function lineupsFor(w: World, members: Member[], gw: number, opts: { stripChips: boolean; live: boolean; stripFor?: Set<number> }): Promise<ManagerLineup[] | null> {
+export async function lineupsFor(w: World, members: Member[], gw: number, opts: { stripChips: boolean; stripFor?: Set<number> }): Promise<ManagerLineup[] | null> {
   if (!w.season.isCurrent || !members.length) return null;
   try {
     const [picks, ctx, boot] = await Promise.all([
       squads(w.season.id, members.map((m) => m.fplEntryId), gw),
-      liveContext(gw, opts.live),
+      liveContext(gw),
       getBootstrap(),
     ]);
     const element = new Map(boot.elements.map((e) => [e.id, e]));
@@ -80,7 +82,10 @@ export async function lineupsFor(w: World, members: Member[], gw: number, opts: 
   }
 }
 
-export type DiffRow = { element: number; name: string; club: string; type: number; points: number; home: number; away: number; diff: number; impact: number };
+/** Still to come on: no minutes yet and his club has a match left. A player who played for 0 points isn't waiting. */
+export const isWaiting = (p: LineupSlot) => !p.done && p.minutes === 0 && p.points === 0;
+
+export type DiffRow = { element: number; name: string; club: string; type: number; points: number; waiting: boolean; home: number; away: number; diff: number; impact: number };
 
 /**
  * Player difference between two teams, counted per side: a player's count is the sum of his multipliers
@@ -93,7 +98,7 @@ export function playerDiff(home: ManagerLineup[], away: ManagerLineup[]): { rows
     for (const l of lineups) {
       for (const p of l.players) {
         const row = all.get(p.pick.element) ?? {
-          element: p.pick.element, name: p.name, club: p.club, type: p.pick.element_type, points: p.points, home: 0, away: 0, diff: 0, impact: 0,
+          element: p.pick.element, name: p.name, club: p.club, type: p.pick.element_type, points: p.points, waiting: isWaiting(p), home: 0, away: 0, diff: 0, impact: 0,
         };
         row[side] += p.mult;
         all.set(p.pick.element, row);
